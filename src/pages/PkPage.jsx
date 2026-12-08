@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACTIONS } from '../core/actions-config.js';
-import { drawStickFigure } from '../core/pose.js';
+import * as pose from '../core/pose.js';
+import { getPoseLandmarker } from '../core/mediapipe-engine.js';
 import { grantBonusResources } from '../core/forest-state.js';
-import { playTrainCue, playEffectWav } from '../core/audio-service.js';
+import { playTrainCue, playEffectWav, vibrateLight } from '../core/audio-service.js';
 
 export default function PkPage({ user, onRefresh, showToast }) {
   const [selectedId, setSelectedId] = useState(ACTIONS[0].id);
@@ -11,85 +12,195 @@ export default function PkPage({ user, onRefresh, showToast }) {
   const [oppReps, setOppReps] = useState(0);
   const [myAcc, setMyAcc] = useState(96);
   const [oppAcc] = useState(91);
+  const [curAngle, setCurAngle] = useState('--');
   const [elapsed, setElapsed] = useState(0);
   const [honor, setHonor] = useState('');
+  const [camHint, setCamHint] = useState('启动摄像头骨骼识别中...');
+  const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const timerRef = useRef(null);
+  const pkRef = useRef({
+    reps: 0,
+    repPhase: 'moving',
+    holdStart: 0,
+    lastPts: null,
+    side: 'left',
+    angleBuf: [],
+    poseFilter: pose.createPoseOneEuroFilter(1.3, 0.055),
+    angleFilter: pose.createOneEuroFilter(1.15, 0.045),
+    inferring: false,
+    lastInferTs: 0,
+  });
 
   const cfg = ACTIONS.find((a) => a.id === selectedId) || ACTIONS[0];
   const targetReps = Math.min(8, cfg.repsPerSet || 8);
 
+  const countOneRep = () => {
+    const p = pkRef.current;
+    p.reps += 1;
+    p.repPhase = 'returning';
+    setMyReps(p.reps);
+    vibrateLight();
+    playTrainCue('rep_done');
+
+    if (p.reps >= targetReps) {
+      clearInterval(timerRef.current);
+      const won = myAcc >= oppAcc;
+      setHonor(won ? '林间精准之星（精准度优先胜出）' : '森林耐力先锋');
+      grantBonusResources(user.id, { sunlight: won ? 20 : 12, dew: 4, spring: 4 });
+      playEffectWav('upgrade_fanfare');
+      setPhase('result');
+      onRefresh();
+      showToast(won ? 'PK 胜利！阳光 +20，材料已入库' : '完成 PK！阳光 +12');
+    }
+  };
+
   useEffect(() => {
     if (phase !== 'playing') return;
+    let stream = null;
+    let landmarker = null;
     let raf = 0;
-    const render = () => {
+    let alive = true;
+    let camOk = false;
+
+    (async () => {
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
+            audio: false,
+          });
+          if (!alive) return;
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            await videoRef.current.play();
+            camOk = true;
+            setCamHint('离线 AI 骨骼识别运行中（互不见画面保护隐私）');
+          }
+          try {
+            landmarker = await getPoseLandmarker();
+          } catch {
+            if (alive) setCamHint('模型未就绪，可点下方「完成 1 次」体验对战');
+          }
+        }
+      } catch {
+        if (alive) setCamHint('未开相机权限，可点下方「完成 1 次」体验对战');
+      }
+    })();
+
+    const loop = () => {
+      if (!alive) return;
+      const now = Date.now();
+      const v = videoRef.current;
       const cv = canvasRef.current;
+      const p = pkRef.current;
+
       if (cv) {
         const rect = cv.getBoundingClientRect();
-        if (cv.width !== rect.width || cv.height !== rect.height) {
-          cv.width = rect.width;
-          cv.height = rect.height;
+        if (rect.width > 0 && rect.height > 0 && (cv.width !== Math.round(rect.width) || cv.height !== Math.round(rect.height))) {
+          cv.width = Math.round(rect.width);
+          cv.height = Math.round(rect.height);
         }
         const ctx = cv.getContext('2d');
         ctx.clearRect(0, 0, cv.width, cv.height);
-        drawStickFigure(ctx, cv.width, cv.height, cfg, Date.now(), true);
+
+        if (landmarker && v && v.readyState >= 2 && !p.inferring && now - p.lastInferTs >= 100) {
+          p.inferring = true;
+          p.lastInferTs = now;
+          try {
+            const res = landmarker.detectForVideo(v, performance.now());
+            const lm = res && res.landmarks && res.landmarks[0];
+            if (lm) {
+              const rawPts = pose.fromMediaPipeLandmarks(lm, v.videoWidth || 320, v.videoHeight || 240);
+              const pts = p.poseFilter.filter(rawPts, now);
+              p.lastPts = pts;
+              const opts = { aspect: (v.videoWidth || 320) / (v.videoHeight || 240), minScore: 0.35 };
+              const angL = pose.mainAngle(pts, cfg, 'left', opts);
+              const angR = pose.mainAngle(pts, cfg, 'right', opts);
+              if (angL != null && angR == null) p.side = 'left';
+              else if (angR != null && angL == null) p.side = 'right';
+              const raw = p.side === 'left' ? angL : angR;
+              if (raw != null) {
+                const ang = p.angleFilter.filter(pose.median3(p.angleBuf, raw), now);
+                setCurAngle(String(Math.round(ang)));
+                const inEnd = ang >= cfg.endRange[0] && ang <= cfg.endRange[1];
+                const rr = cfg.restoreRange || cfg.startRange;
+                const backHome = ang >= rr[0] - 8 && ang <= rr[1] + 8;
+                if (p.repPhase === 'returning' && backHome) {
+                  p.repPhase = 'moving';
+                } else if (p.repPhase === 'moving' && inEnd) {
+                  p.repPhase = 'hold';
+                  p.holdStart = now;
+                } else if (p.repPhase === 'hold') {
+                  if (!inEnd) p.repPhase = 'moving';
+                  else if (now - p.holdStart >= Math.min(800, cfg.holdMs)) {
+                    countOneRep();
+                  }
+                }
+              }
+            }
+          } catch {}
+          p.inferring = false;
+        }
+
+        if (p.lastPts) {
+          pose.drawSkeletonOverlay(ctx, cv.width, cv.height, p.lastPts, {
+            mirror: true,
+            ready: pose.pointsReady(p.lastPts, cfg, p.side),
+            side: p.side,
+          });
+        }
+        pose.drawStickFigure(ctx, cv.width, cv.height, cfg, now, !camOk && !p.lastPts);
       }
-      raf = requestAnimationFrame(render);
+      raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
   }, [phase, cfg]);
 
   useEffect(() => () => clearInterval(timerRef.current), []);
 
   const startMatch = () => {
+    pkRef.current.reps = 0;
+    pkRef.current.repPhase = 'moving';
+    pkRef.current.lastPts = null;
+    pkRef.current.angleBuf = [];
+    pkRef.current.poseFilter.reset();
+    pkRef.current.angleFilter.reset();
     setPhase('playing');
     setMyReps(0);
     setOppReps(0);
     setMyAcc(95 + Math.floor(Math.random() * 4));
+    setCurAngle('--');
     setElapsed(0);
     playTrainCue('start');
     clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setElapsed((e) => e + 1);
-      setOppReps((r) => {
-        if (r >= targetReps) return r;
-        return Math.random() < 0.35 ? r + 1 : r;
-      });
+      setOppReps((r) => (r >= targetReps ? r : Math.random() < 0.3 ? r + 1 : r));
     }, 1000);
   };
 
-  const handleMyRep = () => {
-    if (phase !== 'playing') return;
-    playTrainCue('rep_done');
-    setMyReps((prev) => {
-      const next = prev + 1;
-      if (next >= targetReps) {
-        clearInterval(timerRef.current);
-        const won = myAcc >= oppAcc;
-        setHonor(won ? '林间精准之星（精准度优先胜出）' : '森林耐力先锋');
-        grantBonusResources(user.id, { sunlight: won ? 20 : 12, dew: 4, spring: 4 });
-        playEffectWav('upgrade_fanfare');
-        setPhase('result');
-        onRefresh();
-        showToast(won ? 'PK 胜利！阳光 +20，材料已入库' : '完成 PK！阳光 +12');
-      }
-      return next;
-    });
-  };
+  const myPct = Math.min(100, Math.round((myReps / targetReps) * 100));
+  const oppPct = Math.min(100, Math.round((oppReps / targetReps) * 100));
 
   return (
     <div className="page-pad">
       <div className="card" style={{ background: 'linear-gradient(135deg,#0f766e,#10b981)', color: '#fff', border: 'none' }}>
         <div style={{ fontSize: 18, fontWeight: 800 }}>森林赛跑 PK 竞技场</div>
         <div style={{ fontSize: 12, color: '#ccfbf1', marginTop: 4 }}>
-          精准度优先、同分比用时 · 全程互不见画面保护隐私
+          实景摄像头骨骼对战 · 精准度优先 · 全程互不见画面保护隐私
         </div>
       </div>
 
       {phase === 'lobby' && (
         <div className="card">
-          <div className="section-title" style={{ marginBottom: 10 }}>选择对战康复动作</div>
+          <div className="section-title" style={{ marginBottom: 10 }}>选择对战康复动作（10 项全支持）</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
             {ACTIONS.map((a) => (
               <div
@@ -101,47 +212,59 @@ export default function PkPage({ user, onRefresh, showToast }) {
                   background: selectedId === a.id ? '#f0fdf4' : '#fff',
                 }}
               >
-                <div style={{ fontSize: 14, fontWeight: 800 }}>{a.name}</div>
+                <div style={{ fontSize: 15, fontWeight: 800 }}>{a.name}</div>
                 <div style={{ fontSize: 11, color: '#5b7b6c' }}>{a.forestMeta.magicIcon} {a.forestMeta.magicName}</div>
               </div>
             ))}
           </div>
           <button className="btn btn-primary btn-block" onClick={startMatch}>
-            匹配森林伙伴开始 PK（{targetReps} 次）
+            匹配森林伙伴开始实景 PK（{targetReps} 次）
           </button>
         </div>
       )}
 
       {phase === 'playing' && (
         <div>
+          {/* 森林双跑道实时赛跑 HUD */}
           <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 800, marginBottom: 8 }}>
-              <span>🌿 我方（标准度 {myAcc}%）</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 800, marginBottom: 6 }}>
+              <span>🌿 我方（标准度 {myAcc}% · 角度 {curAngle}°）</span>
               <span>{myReps}/{targetReps} · {elapsed}s</span>
             </div>
-            <div style={{ height: 10, background: '#e5f3eb', borderRadius: 99, overflow: 'hidden', marginBottom: 12 }}>
-              <div style={{ width: `${(myReps / targetReps) * 100}%`, height: '100%', background: '#16a34a' }} />
+            <div style={{ position: 'relative', height: 14, background: '#e5f3eb', borderRadius: 99, marginBottom: 12 }}>
+              <div style={{ width: `${myPct}%`, height: '100%', background: 'linear-gradient(90deg,#16a34a,#34d399)', borderRadius: 99 }} />
+              <span style={{ position: 'absolute', left: `calc(${myPct}% - 10px)`, top: -5, fontSize: 16 }}>🦌</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: '#475569', marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
               <span>🦊 森林伙伴（标准度 {oppAcc}%）</span>
               <span>{oppReps}/{targetReps}</span>
             </div>
-            <div style={{ height: 10, background: '#f1f5f9', borderRadius: 99, overflow: 'hidden' }}>
-              <div style={{ width: `${(oppReps / targetReps) * 100}%`, height: '100%', background: '#f59e0b' }} />
+            <div style={{ position: 'relative', height: 14, background: '#f1f5f9', borderRadius: 99 }}>
+              <div style={{ width: `${oppPct}%`, height: '100%', background: 'linear-gradient(90deg,#f59e0b,#fbbf24)', borderRadius: 99 }} />
+              <span style={{ position: 'absolute', left: `calc(${oppPct}% - 10px)`, top: -5, fontSize: 16 }}>🦊</span>
             </div>
           </div>
 
-          <div style={{ height: 240, background: '#091d16', borderRadius: 16, overflow: 'hidden', marginBottom: 12 }}>
-            <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
+          {/* 实景相机 + 骨骼识别 + 火柴人示范 */}
+          <div className="train-stage" style={{ maxHeight: '44vh' }}>
+            <video ref={videoRef} className="train-video mirror" playsInline muted />
+            <canvas ref={canvasRef} className="train-canvas" />
+            <div style={{
+              position: 'absolute', left: 10, bottom: 10, right: 10,
+              background: 'rgba(9,29,22,0.72)', color: '#d1fae5', fontSize: 11,
+              padding: '5px 10px', borderRadius: 10, textAlign: 'center',
+            }}>
+              {camHint}
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => { clearInterval(timerRef.current); setPhase('lobby'); }}>
               退出对战
             </button>
-            <button className="btn btn-primary" style={{ flex: 2 }} onClick={handleMyRep}>
-              完成 1 次标准动作（+1）
+            <button className="btn btn-primary" style={{ flex: 2 }} onClick={countOneRep}>
+              ✨ 试玩 +1 次
             </button>
           </div>
         </div>

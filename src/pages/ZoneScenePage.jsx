@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZONES, getForestViewModel, upgradeZone } from '../core/forest-state.js';
+import { ZONES, getForestViewModel, upgradeZone, petAnimal } from '../core/forest-state.js';
 import { isMuted, setMuted, playZoneAmbient, stopZoneAmbient, playEffectWav } from '../core/audio-service.js';
 
 const HEALING_QUOTES = [
@@ -130,6 +130,39 @@ export default function ZoneScenePage({ zoneId, ownerId, readonly, onBack, onRef
             </button>
           </div>
         </div>
+
+        {/* 场景内常驻森林小动物互动气泡 */}
+        {(() => {
+          const unlocked = vm.animals.filter((a) => a.unlocked);
+          const visitor = unlocked[zoneIdx % Math.max(1, unlocked.length)] || vm.animals[0];
+          if (!visitor) return null;
+          return (
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                playEffectWav('pet_chirp');
+                if (!readonly) {
+                  const r = petAnimal(ownerId, visitor.id);
+                  if (r.ok) {
+                    onRefresh();
+                    setTick((t) => t + 1);
+                  }
+                  showToast(r.msg);
+                }
+                setQuote(`${visitor.icon} ${visitor.name}：「${visitor.quote}」`);
+              }}
+              style={{
+                position: 'absolute', right: 16, bottom: quote ? 76 : 22,
+                background: 'rgba(9,29,22,0.78)', border: '1.5px solid rgba(110,231,183,0.55)',
+                borderRadius: 99, padding: '8px 14px', color: '#ecfdf5',
+                display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 700,
+              }}
+            >
+              <span style={{ fontSize: 20 }}>{visitor.icon}</span>
+              <span>点我互动</span>
+            </div>
+          );
+        })()}
 
         {quote && (
           <div style={{

@@ -150,6 +150,28 @@ export default function ForestHomePage({ user, onNavigate, refreshKey, onRefresh
         })}
       </div>
 
+      {/* 3 步绘本玩法指南 */}
+      <div className="card" style={{ background: '#f8fdf9' }}>
+        <div className="section-title" style={{ marginBottom: 8 }}>3 步开启治愈森林之旅</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center', fontSize: 11 }}>
+          <div style={{ background: '#fff', borderRadius: 12, padding: 8, border: '1px solid #dcfce7' }}>
+            <div style={{ fontSize: 20 }}>🎯</div>
+            <div style={{ fontWeight: 800, marginTop: 3 }}>1. 选部位训练</div>
+            <div style={{ color: '#5b7b6c', marginTop: 2 }}>10 项 AI 骨骼小游戏</div>
+          </div>
+          <div style={{ background: '#fff', borderRadius: 12, padding: 8, border: '1px solid #dcfce7' }}>
+            <div style={{ fontSize: 20 }}>💧</div>
+            <div style={{ fontWeight: 800, marginTop: 3 }}>2. 收获材料</div>
+            <div style={{ color: '#5b7b6c', marginTop: 2 }}>甘露/清泉/灵木/沃土</div>
+          </div>
+          <div style={{ background: '#fff', borderRadius: 12, padding: 8, border: '1px solid #dcfce7' }}>
+            <div style={{ fontSize: 20 }}>🌲</div>
+            <div style={{ fontWeight: 800, marginTop: 3 }}>3. 升级实景</div>
+            <div style={{ color: '#5b7b6c', marginTop: 2 }}>解锁 24 阶实景音效</div>
+          </div>
+        </div>
+      </div>
+
       {/* 8 位森林动物伙伴 */}
       <div className="card">
         <div className="section-head">

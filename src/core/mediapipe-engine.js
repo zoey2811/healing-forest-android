@@ -1,6 +1,7 @@
 /**
- * MediaPipe Pose Landmarker 端侧视觉引擎封装
- * 优先加载 MediaPipe 33 点模型；若离线首次未缓存模型则平滑提示并支持试玩模式，不阻塞训练闭环。
+ * MediaPipe Pose Landmarker 100% 本地离线视觉引擎
+ * - 全部 WASM 与 pose_landmarker_lite.task 模型均内置在 APK 本地 ./mediapipe/ 目录
+ * - 采用稳定 CPU 推理代理，规避安卓 WebView WebGL 显存溢出导致的闪退
  */
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 
@@ -9,14 +10,11 @@ let landmarkerPromise = null;
 export async function getPoseLandmarker() {
   if (landmarkerPromise) return landmarkerPromise;
   landmarkerPromise = (async () => {
-    const vision = await FilesetResolver.forVisionTasks(
-      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm'
-    );
+    const vision = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
     const landmarker = await PoseLandmarker.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath:
-          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-        delegate: 'GPU',
+        modelAssetPath: './mediapipe/pose_landmarker_lite.task',
+        delegate: 'CPU',
       },
       runningMode: 'VIDEO',
       numPoses: 1,

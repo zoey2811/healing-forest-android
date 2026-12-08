@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACTIONS } from '../core/actions-config.js';
 import * as pose from '../core/pose.js';
+import { drawMagicEffect } from '../core/magic-fx.js';
 import { getPoseLandmarker } from '../core/mediapipe-engine.js';
 import { recordTrainingSession } from '../core/forest-state.js';
 import { uploadRehabRecord, updateRecordPain, sendMessage } from '../core/account-service.js';
@@ -27,7 +28,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
   const [paused, setPaused] = useState(false);
   const [mirror, setMirror] = useState(true);
   const [precisionMode, setPrecisionMode] = useState(false);
-  const [camStatus, setCamStatus] = useState('正在启动摄像头与 MediaPipe 引擎...');
+  const [camStatus, setCamStatus] = useState('正在启动前置摄像头与离线 AI 骨骼引擎...');
   const [camReady, setCamReady] = useState(false);
   const [count, setCount] = useState(0);
   const [curAngle, setCurAngle] = useState('--');
@@ -38,12 +39,15 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
   const [phoneTilt, setPhoneTilt] = useState('0.0°');
   const [baselineText, setBaselineText] = useState('待校准');
   const [voiceText, setVoiceText] = useState('语音口令待命中');
+  const [voiceChipsOpen, setVoiceChipsOpen] = useState(false);
+  const [comboPopup, setComboPopup] = useState('');
   const [rewardModal, setRewardModal] = useState(null);
   const [selectedPain, setSelectedPain] = useState(-1);
   const [logCount, setLogCount] = useState(0);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const comboTimerRef = useRef(null);
   const stateRef = useRef({
     started: false,
     paused: false,
@@ -52,8 +56,10 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     repPhase: 'idle',
     holdStart: 0,
     countVal: 0,
+    comboVal: 0,
     side: 'left',
     lastPts: null,
+    curAngleVal: null,
     angleBuf: [],
     holdAngles: [],
     peakAngle: 0,
@@ -68,23 +74,17 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     baselineSamples: [],
     calibStartTs: 0,
     angleLog: [],
+    particles: [],
     startTs: 0,
-    settled: false,
+    inferring: false,
+    lastInferTs: 0,
   });
 
-  useEffect(() => {
-    stateRef.current.paused = paused;
-  }, [paused]);
+  useEffect(() => { stateRef.current.paused = paused; }, [paused]);
+  useEffect(() => { stateRef.current.mirror = mirror; }, [mirror]);
+  useEffect(() => { stateRef.current.precisionMode = precisionMode; }, [precisionMode]);
 
-  useEffect(() => {
-    stateRef.current.mirror = mirror;
-  }, [mirror]);
-
-  useEffect(() => {
-    stateRef.current.precisionMode = precisionMode;
-  }, [precisionMode]);
-
-  // 重力倾角监听（DeviceMotionEvent）
+  // 重力倾角监听
   useEffect(() => {
     let smooth = null;
     const onMotion = (e) => {
@@ -99,8 +99,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         smooth.y = smooth.y * 0.85 + ay * 0.15;
         smooth.z = smooth.z * 0.85 + az * 0.15;
       }
-      const planar = Math.hypot(smooth.x, smooth.y);
-      if (planar > 0.35 && Math.abs(smooth.z) < 0.88) {
+      if (Math.hypot(smooth.x, smooth.y) > 0.35 && Math.abs(smooth.z) < 0.88) {
         let rad = Math.atan2(smooth.x, Math.abs(smooth.y));
         const maxRad = (25 * Math.PI) / 180;
         rad = Math.max(-maxRad, Math.min(maxRad, rad));
@@ -113,30 +112,56 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     return () => window.removeEventListener('devicemotion', onMotion);
   }, []);
 
-  // 语音口令监听
+  const triggerVoiceCmd = (cmd) => {
+    if (cmd === 'start') handleStart();
+    else if (cmd === 'pause') setPaused(true);
+    else if (cmd === 'resume') setPaused(false);
+    else if (cmd === 'restart') handleRestart();
+    else if (cmd === 'exit') onBack();
+  };
+
   useEffect(() => {
     const vc = createVoiceCommandListener(
-      (cmdObj) => {
-        if (cmdObj.cmd === 'start') handleStart();
-        else if (cmdObj.cmd === 'pause') setPaused(true);
-        else if (cmdObj.cmd === 'resume') setPaused(false);
-        else if (cmdObj.cmd === 'restart') handleRestart();
-        else if (cmdObj.cmd === 'exit') onBack();
-      },
+      (cmdObj) => triggerVoiceCmd(cmdObj.cmd),
       (txt) => setVoiceText(txt)
     );
     vc.start();
     return () => vc.stop();
   }, []);
 
+  const spawnBurst = () => {
+    const s = stateRef.current;
+    for (let i = 0; i < 16; i++) {
+      s.particles.push({
+        x: 0.25 + Math.random() * 0.5,
+        y: 0.3 + Math.random() * 0.35,
+        vx: (Math.random() - 0.5) * 0.012,
+        vy: -0.006 - Math.random() * 0.01,
+        r: 3 + Math.random() * 3.5,
+        alpha: 1,
+        color: meta.themeColor || '#34d399',
+      });
+    }
+  };
+
   const finishRep = (angle) => {
     const s = stateRef.current;
     s.countVal += 1;
+    s.comboVal += 1;
     s.holdAngles.push(angle);
     if (angle > s.peakAngle) s.peakAngle = angle;
     s.repPhase = 'returning';
     setCount(s.countVal);
     vibrateLight();
+    spawnBurst();
+
+    const gain = meta.rewardPerRep || 1;
+    const pop = s.comboVal >= 2
+      ? `+${gain} ${meta.resourceIcon}${meta.resourceName} · 🔥 ${s.comboVal}连击!`
+      : `✨ +${gain} ${meta.resourceIcon}${meta.resourceName}`;
+    setComboPopup(pop);
+    clearTimeout(comboTimerRef.current);
+    comboTimerRef.current = setTimeout(() => setComboPopup(''), 1150);
 
     const avgAngle = s.holdAngles.reduce((a, b) => a + b, 0) / Math.max(1, s.holdAngles.length);
     const accuracy = Math.max(68, Math.min(100, 98 - s.warnings * 3));
@@ -159,7 +184,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
 
     if (s.countVal >= cfg.repsPerSet) {
       s.repPhase = 'done';
-      s.settled = true;
       setPhaseText('丰收完成');
       setPrompt('本组康复训练圆满完成！');
       playTrainCue('set_done');
@@ -222,20 +246,31 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     }
   };
 
-  // 摄像头 + MediaPipe 主循环
+  const getMagicProgress = (now) => {
+    const s = stateRef.current;
+    if (s.curAngleVal == null) {
+      const t = (now % 4000) / 4000;
+      return t < 0.5 ? t : 1 - t;
+    }
+    const startMid = (cfg.startRange[0] + cfg.startRange[1]) / 2;
+    const endMid = (cfg.endRange[0] + cfg.endRange[1]) / 2;
+    if (Math.abs(endMid - startMid) < 1) return 0.5;
+    return Math.max(0, Math.min(1, (s.curAngleVal - startMid) / (endMid - startMid)));
+  };
+
+  // 低内存 320x240 摄像头 + 10 FPS 节流 CPU MediaPipe 主循环（彻底防安卓闪退）
   useEffect(() => {
     let stream = null;
     let landmarker = null;
     let raf = 0;
     let alive = true;
-    let lastVideoTime = -1;
     let lastUi = 0;
 
     async function init() {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 } },
+            video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 20, max: 24 } },
             audio: false,
           });
           if (!alive) return;
@@ -243,19 +278,19 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
             videoRef.current.srcObject = stream;
             await videoRef.current.play();
             setCamReady(true);
-            setCamStatus('摄像头已就绪，正在加载 AI 骨骼引擎...');
+            setCamStatus('摄像头已开启，正在初始化离线骨骼模型...');
           }
           try {
             landmarker = await getPoseLandmarker();
-            if (alive) setCamStatus('AI 骨骼引擎已就绪（MediaPipe 33点 + 方案B高精度）');
-          } catch {
-            if (alive) setCamStatus('离线演示模式：点击下方「试玩+1次」体验完整流程');
+            if (alive) setCamStatus('离线 AI 骨骼引擎就绪（MediaPipe 33点 · CPU 防闪退模式）');
+          } catch (err) {
+            if (alive) setCamStatus('骨骼模型初始化受限，可点「✨ 试玩+1」体验');
           }
         } else {
-          setCamStatus('当前环境无摄像头，可使用「试玩+1次」体验');
+          setCamStatus('当前设备不支持网页摄像头，可使用「✨ 试玩+1」');
         }
       } catch {
-        setCamStatus('未开启摄像头权限，可使用「试玩+1次」体验');
+        setCamStatus('请在系统设置中允许相机权限，或先点「✨ 试玩+1」');
       }
     }
 
@@ -270,25 +305,27 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
 
       if (cv) {
         const rect = cv.getBoundingClientRect();
-        if (cv.width !== rect.width || cv.height !== rect.height) {
-          cv.width = rect.width;
-          cv.height = rect.height;
+        if (rect.width > 0 && rect.height > 0 && (cv.width !== Math.round(rect.width) || cv.height !== Math.round(rect.height))) {
+          cv.width = Math.round(rect.width);
+          cv.height = Math.round(rect.height);
         }
         const ctx = cv.getContext('2d');
         ctx.clearRect(0, 0, cv.width, cv.height);
 
-        if (landmarker && v && v.readyState >= 2 && v.currentTime !== lastVideoTime && !s.paused) {
-          lastVideoTime = v.currentTime;
+        // 严格 100ms (10 FPS) 节流 + 单飞锁，防止安卓 WebView 内存/CPU 过载闪退
+        if (landmarker && v && v.readyState >= 2 && !s.paused && !s.inferring && now - s.lastInferTs >= 100) {
+          s.inferring = true;
+          s.lastInferTs = now;
           try {
             const res = landmarker.detectForVideo(v, performance.now());
             const lm = res && res.landmarks && res.landmarks[0];
             if (lm) {
-              const rawPts = pose.fromMediaPipeLandmarks(lm, v.videoWidth || 480, v.videoHeight || 640);
+              const rawPts = pose.fromMediaPipeLandmarks(lm, v.videoWidth || 320, v.videoHeight || 240);
               const pts = s.poseFilter.filter(rawPts, now);
               s.lastPts = pts;
               const eff = pose.getEffectiveRanges(cfg, s.precisionMode);
               const opts = {
-                aspect: (v.videoWidth || 480) / (v.videoHeight || 640),
+                aspect: (v.videoWidth || 320) / (v.videoHeight || 240),
                 gravityVec: s.gravityVec,
                 minScore: eff.minScore,
               };
@@ -305,6 +342,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
                   s.baselineSamples.push(flt);
                 } else {
                   const cal = Math.max(0, Math.min(180, flt - s.baselineOffset));
+                  s.curAngleVal = cal;
                   if (s.started && s.angleLog.length < 600) {
                     s.angleLog.push({
                       ts: now - s.startTs,
@@ -314,7 +352,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
                       phase: s.repPhase,
                     });
                   }
-                  if (now - lastUi > 160) {
+                  if (now - lastUi > 180) {
                     lastUi = now;
                     setCurAngle(s.precisionMode ? cal.toFixed(1) : String(Math.round(cal)));
                     setLogCount(s.angleLog.length);
@@ -326,8 +364,32 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
               }
             }
           } catch {}
+          s.inferring = false;
         }
 
+        // 1. 绘制 10 项专属 AR 森林魔法特效
+        drawMagicEffect(ctx, cv.width, cv.height, cfg.id, getMagicProgress(now), now);
+
+        // 2. 绘制庆祝爆发粒子
+        for (let i = s.particles.length - 1; i >= 0; i--) {
+          const pt = s.particles[i];
+          pt.x += pt.vx;
+          pt.y += pt.vy;
+          pt.alpha -= 0.025;
+          if (pt.alpha <= 0) {
+            s.particles.splice(i, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.globalAlpha = pt.alpha;
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x * cv.width, pt.y * cv.height, pt.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 3. 绘制实时骨骼覆盖层 + 标准火柴人示范
         if (s.lastPts) {
           pose.drawSkeletonOverlay(ctx, cv.width, cv.height, s.lastPts, {
             mirror: s.mirror,
@@ -344,6 +406,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      clearTimeout(comboTimerRef.current);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
   }, [camReady]);
@@ -371,7 +434,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
       return;
     }
 
-    // 1.5 秒自然姿态零点校准
     s.repPhase = 'calibrating';
     s.calibStartTs = Date.now();
     setCalibrating(true);
@@ -412,6 +474,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     if (s.repPhase === 'done') return;
     const eff = pose.getEffectiveRanges(cfg, s.precisionMode);
     const mid = (eff.endRange[0] + eff.endRange[1]) / 2;
+    s.curAngleVal = mid;
     setCurAngle(s.precisionMode ? mid.toFixed(1) : String(Math.round(mid)));
     finishRep(mid);
   };
@@ -419,6 +482,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
   const handleRestart = () => {
     const s = stateRef.current;
     s.countVal = 0;
+    s.comboVal = 0;
     s.holdAngles = [];
     s.peakAngle = 0;
     s.warnings = 0;
@@ -463,7 +527,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         <video ref={videoRef} className={`train-video ${mirror ? 'mirror' : ''}`} playsInline muted />
         <canvas ref={canvasRef} className="train-canvas" />
 
-        {/* 左上角动作浮窗 */}
         <div style={{
           position: 'absolute', left: 10, top: 10, background: 'rgba(9,29,22,0.72)',
           color: '#ecfdf5', padding: '6px 10px', borderRadius: 12, fontSize: 12,
@@ -472,7 +535,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
           <div style={{ fontSize: 11, color: '#6ee7b7' }}>{meta.magicIcon} {meta.magicName}</div>
         </div>
 
-        {/* 右上角高精度模式切换 */}
         <button
           className="btn btn-sm"
           style={{
@@ -485,7 +547,18 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
           {precisionMode ? '📐 高精度' : '🌿 康复模式'}
         </button>
 
-        {/* 1.5 秒零点校准浮层 */}
+        {/* 连击飘字弹窗 */}
+        {comboPopup && (
+          <div style={{
+            position: 'absolute', left: '50%', top: '42%', transform: 'translateX(-50%)',
+            background: 'linear-gradient(135deg,#16a34a,#10b981)', border: '2px solid #fef08a',
+            color: '#fff', padding: '8px 18px', borderRadius: 99, fontWeight: 900, fontSize: 15,
+            whiteSpace: 'nowrap', boxShadow: '0 8px 24px rgba(22,163,74,0.45)',
+          }}>
+            {comboPopup}
+          </div>
+        )}
+
         {calibrating && (
           <div style={{
             position: 'absolute', inset: 0, background: 'rgba(9,29,22,0.62)',
@@ -501,7 +574,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
           </div>
         )}
 
-        {/* 待开始蒙层 */}
         {!started && (
           <div style={{
             position: 'absolute', inset: 0, background: 'rgba(9,29,22,0.42)',
@@ -510,7 +582,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
             <button className="btn btn-primary btn-block" onClick={handleStart}>
               {meta.magicIcon} 开始训练「{cfg.name}」
             </button>
-            <div style={{ fontSize: 11, color: '#d1fae5', marginTop: 8 }}>{camStatus}</div>
+            <div style={{ fontSize: 11, color: '#d1fae5', marginTop: 8, textAlign: 'center' }}>{camStatus}</div>
           </div>
         )}
       </div>
@@ -551,10 +623,34 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         <div style={{ marginTop: 8, fontSize: 12, color: '#14532d', background: '#f4fbf6', padding: '8px 10px', borderRadius: 10 }}>
           {prompt}
         </div>
-        <div style={{ marginTop: 6, fontSize: 11, color: '#6b8b7b' }}>🎤 {voiceText}</div>
+
+        {/* 可折叠语音快捷口令条 */}
+        <div style={{ marginTop: 8 }}>
+          <div
+            onClick={() => setVoiceChipsOpen((v) => !v)}
+            style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#5b7b6c', cursor: 'pointer' }}
+          >
+            <span>🎤 {voiceText}</span>
+            <span style={{ color: '#15803d', fontWeight: 700 }}>{voiceChipsOpen ? '收起口令 ▴' : '快捷口令 ▾'}</span>
+          </div>
+          {voiceChipsOpen && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {[
+                ['start', '“开始”'],
+                ['pause', '“暂停”'],
+                ['resume', '“继续”'],
+                ['restart', '“再来一组”'],
+                ['exit', '“回森林”'],
+              ].map(([c, lbl]) => (
+                <button key={c} className="btn btn-secondary btn-sm" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => triggerVoiceCmd(c)}>
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* 底部控制栏 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
         <button className="btn btn-secondary btn-sm" onClick={onBack}>返回</button>
         <button className="btn btn-secondary btn-sm" onClick={() => setMirror((v) => !v)}>
@@ -566,7 +662,6 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         </button>
       </div>
 
-      {/* 训练完成结算与 1 秒疼痛反馈弹窗 */}
       {rewardModal && (
         <div className="modal-mask">
           <div className="modal-card">
@@ -592,11 +687,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
             <div style={{ background: '#f8fafc', padding: 10, borderRadius: 12, marginBottom: 12 }}>
               <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>🩺 练完关节感受如何？（同步康复师）</div>
               <div style={{ display: 'flex', gap: 6 }}>
-                {[
-                  [0, '轻松无痛'],
-                  [3, '轻微酸胀'],
-                  [7, '有点疼痛'],
-                ].map(([lv, lbl]) => (
+                {[[0, '轻松无痛'], [3, '轻微酸胀'], [7, '有点疼痛']].map(([lv, lbl]) => (
                   <button
                     key={lv}
                     className={`btn btn-sm ${selectedPain === lv ? 'btn-primary' : 'btn-secondary'}`}

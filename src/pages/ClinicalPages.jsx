@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   analyzePatientHealth,
+  getPatientRecords,
   getTherapistPatients,
   getTherapistAlerts,
   bindPatient,
@@ -236,6 +237,44 @@ export function TherapistPage({ user, onNavigate, onLogout, showToast }) {
         ))}
       </div>
 
+      {/* 选中患者的实时训练记录明细 */}
+      {activePid && (
+        <div className="card">
+          <div className="section-head">
+            <span className="section-title">患者实时训练记录（{activePid}）</span>
+            <span className="section-sub">最近 8 次</span>
+          </div>
+          {getPatientRecords(activePid, 8).length === 0 ? (
+            <div style={{ fontSize: 12, color: '#6b8b7b' }}>该患者暂无训练记录。</div>
+          ) : (
+            getPatientRecords(activePid, 8).map((r) => (
+              <div
+                key={r.id}
+                style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '8px 0', borderBottom: '1px solid #eef6f1', fontSize: 12, gap: 8,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 800 }}>{r.actionName}</div>
+                  <div style={{ fontSize: 11, color: '#5b7b6c' }}>
+                    {r.date} · {r.reps}次 · 峰值 {r.peakAngle || '--'}° · 标准度 {r.accuracy || 0}%
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 99,
+                  background: Number(r.painLevel || 0) >= 6 ? '#fee2e2' : '#ecfdf5',
+                  color: Number(r.painLevel || 0) >= 6 ? '#b91c1c' : '#15803d',
+                  whiteSpace: 'nowrap',
+                }}>
+                  {r.painLabel || '无痛反馈'}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       {/* 发布结构化处方任务 */}
       <div className="card">
         <div className="section-title" style={{ marginBottom: 10 }}>下发结构化训练任务</div>
@@ -288,6 +327,29 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
       onUserUpdated(r.user);
       showToast('头像已更新');
     }
+  };
+
+  const handleUploadAlbumAvatar = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = 160;
+        cv.height = 160;
+        const ctx = cv.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.78);
+        handleAvatar(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleBindEmail = () => {
@@ -372,7 +434,13 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
       ) : (
         <>
           <div className="card">
-            <div className="section-title" style={{ marginBottom: 10 }}>头像与昵称</div>
+            <div className="section-head">
+              <span className="section-title">头像与昵称</span>
+              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                📷 相册上传
+                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleUploadAlbumAvatar} />
+              </label>
+            </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               {PRESETS.map((av) => (
                 <button

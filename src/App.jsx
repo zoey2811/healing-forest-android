@@ -1,5 +1,30 @@
-import React, { useState } from 'react';
+import React, { Component, useState } from 'react';
 import { getCurrentUser, logout } from './core/account-service.js';
+
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, msg: '' };
+  }
+  static getDerivedStateFromError(err) {
+    return { hasError: true, msg: (err && err.message) || '页面渲染异常' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="page-pad" style={{ textAlign: 'center', paddingTop: 60 }}>
+          <div style={{ fontSize: 38 }}>🌿</div>
+          <div style={{ fontSize: 16, fontWeight: 800, marginTop: 10 }}>森林页面已自动保护</div>
+          <div style={{ fontSize: 12, color: '#5b7b6c', margin: '8px 0 18px' }}>{this.state.msg}</div>
+          <button className="btn btn-primary" onClick={() => { this.setState({ hasError: false, msg: '' }); this.props.onRecover && this.props.onRecover(); }}>
+            返回首页继续使用
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import LoginPage from './pages/LoginPage.jsx';
 import ForestHomePage from './pages/ForestHomePage.jsx';
 import ZoneScenePage from './pages/ZoneScenePage.jsx';
@@ -73,6 +98,7 @@ export default function App() {
     ['home', 'train-hub', 'pk', 'friends', 'profile'].includes(route.name);
 
   return (
+    <ErrorBoundary onRecover={() => setRoute({ name: user ? (user.role === 'therapist' ? 'therapist' : 'home') : 'login', params: {} })}>
     <div className={`app-shell ${showBottomTab ? '' : 'no-tab'}`}>
       {toast && <div className="toast-banner">{toast}</div>}
 
@@ -164,5 +190,6 @@ export default function App() {
         </nav>
       )}
     </div>
+    </ErrorBoundary>
   );
 }
