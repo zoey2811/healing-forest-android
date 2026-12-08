@@ -662,3 +662,169 @@ export function getUserById(uid) {
   const db = loadDB();
   return db.users[String(uid || '').toUpperCase()] || null;
 }
+
+/** ====== 6 位邮箱验证码系统（与小程序 1:1 一致：60s 冷却、10 分钟有效、5 次试错、一邮一号） ====== */
+export async function sendEmailCodeAsync({ email, purpose, userId }) {
+  const db = loadDB();
+  if (!db.verifyCodes) db.verifyCodes = {};
+  let targetEmail = String(email || '').trim().toLowerCase();
+
+  if (purpose === 'change_pwd') {
+    const u = db.users[String(userId || '').toUpperCase()];
+    if (!u || !u.email) return { ok: false, msg: '当前账号尚未绑定安全邮箱，请先绑定后再修改密码' };
+    targetEmail = u.email.toLowerCase();
+  }
+  if (!isValidEmail(targetEmail)) {
+    return { ok: false, msg: '请输入正确的安全邮箱地址' };
+  }
+  if (purpose === 'register' || purpose === 'bind') {
+    const conflict = Object.values(db.users).find(
+      (u) => u && u.id !== userId && (u.email || '').toLowerCase() === targetEmail
+    );
+    if (conflict) {
+      return { ok: false, msg: `该邮箱已绑定账号（${conflict.id}），全平台一邮一号` };
+    }
+  }
+  if (purpose === 'reset') {
+    const found = Object.values(db.users).find((u) => u && (u.email || '').toLowerCase() === targetEmail);
+    if (!found) return { ok: false, msg: '未找到绑定该邮箱的账号，请核对邮箱地址' };
+  }
+
+  // 若已配置云端 HTTP 网关，则优先走真实 SMTP 邮件下发
+  const cloudRes = await callCloudOptional('sendEmailCode', { email: targetEmail, purpose, userId });
+  if (cloudRes) return cloudRes;
+
+  const key = `${purpose}_${targetEmail}`;
+  const now = Date.now();
+  const prev = db.verifyCodes[key];
+  if (prev && now - prev.sentAt < 60000) {
+    const wait = Math.ceil((60000 - (now - prev.sentAt)) / 1000);
+    return { ok: false, msg: `发送过于频繁，请 ${wait} 秒后再试` };
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  db.verifyCodes[key] = {
+    email: targetEmail,
+    purpose,
+    code,
+    sentAt: now,
+    expiresAt: now + 10 * 60 * 1000,
+    attempts: 0,
+  };
+  saveDB(db);
+  return {
+    ok: true,
+    offlineCode: code,
+    msg: `验证码已发送至 ${maskEmail(targetEmail)}（离线模拟验证码：${code}）`,
+  };
+}
+
+function verifyStoredCode(db, purpose, email, rawCode) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const code = String(rawCode || '').trim();
+  if (!/^\d{6}$/.test(code)) return { ok: false, msg: '请输入 6 位数字验证码' };
+  const key = `${purpose}_${cleanEmail}`;
+  const rec = db.verifyCodes && db.verifyCodes[key];
+  if (!rec) return { ok: false, msg: '请先获取邮箱验证码' };
+  if (Date.now() > rec.expiresAt) {
+    delete db.verifyCodes[key];
+    saveDB(db);
+    return { ok: false, msg: '验证码已过期，请重新获取' };
+  }
+  if (rec.attempts >= 5) {
+    delete db.verifyCodes[key];
+    saveDB(db);
+    return { ok: false, msg: '验证码错误次数过多，请重新获取' };
+  }
+  if (String(rec.code) !== code) {
+    rec.attempts += 1;
+    saveDB(db);
+    return { ok: false, msg: '邮箱验证码不正确' };
+  }
+  delete db.verifyCodes[key];
+  return { ok: true, email: cleanEmail };
+}
+
+export function registerAccountWithCode({ role, name, email, emailCode, password }) {
+  const db = loadDB();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return { ok: false, msg: '请输入正确的安全邮箱' };
+  const v = verifyStoredCode(db, 'register', cleanEmail, emailCode);
+  if (!v.ok) return v;
+  const conflict = Object.values(db.users).find((u) => (u.email || '').toLowerCase() === cleanEmail);
+  if (conflict) return { ok: false, msg: `该邮箱已绑定账号（${conflict.id}），全平台一邮一号` };
+  if (String(password || '').trim().length < 4) return { ok: false, msg: '登录密码至少需要 4 位字符' };
+
+  let newId = '';
+  if (role === 'therapist') {
+    db.seqTherapist = (db.seqTherapist || 2002) + 1;
+    newId = `T${db.seqTherapist}`;
+  } else {
+    db.seqPatient = (db.seqPatient || 1003) + 1;
+    newId = `P${db.seqPatient}`;
+  }
+  const user = {
+    id: newId,
+    role: role === 'therapist' ? 'therapist' : 'patient',
+    name: String(name || '').trim() || (role === 'therapist' ? `康复师 ${newId}` : `患者 ${newId}`),
+    avatar: role === 'therapist' ? '🩺' : '🌿',
+    password: String(password).trim(),
+    email: cleanEmail,
+    therapistId: role === 'patient' ? '' : undefined,
+    boundPatients: role === 'therapist' ? [] : undefined,
+    friends: [],
+    createdAt: Date.now(),
+  };
+  db.users[newId] = user;
+  saveDB(db);
+  setCurrentUser(newId);
+  return { ok: true, user };
+}
+
+export function bindEmailWithCode(userId, email, emailCode) {
+  const db = loadDB();
+  const u = db.users[String(userId || '').toUpperCase()];
+  if (!u) return { ok: false, msg: '账号不存在' };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return { ok: false, msg: '请输入正确的安全邮箱' };
+  const v = verifyStoredCode(db, 'bind', cleanEmail, emailCode);
+  if (!v.ok) return v;
+  const conflict = Object.values(db.users).find((x) => x.id !== u.id && (x.email || '').toLowerCase() === cleanEmail);
+  if (conflict) return { ok: false, msg: `该邮箱已绑定账号（${conflict.id}），请先释放原账号` };
+  u.email = cleanEmail;
+  saveDB(db);
+  return { ok: true, user: u, msg: `已成功绑定安全邮箱：${maskEmail(cleanEmail)}` };
+}
+
+export function changePasswordWithCode(userId, oldPwd, emailCode, newPwd) {
+  const db = loadDB();
+  const u = db.users[String(userId || '').toUpperCase()];
+  if (!u) return { ok: false, msg: '账号不存在' };
+  if (!u.email) return { ok: false, msg: '请先绑定安全邮箱后再修改密码' };
+  if (u.password && u.password !== String(oldPwd || '').trim()) return { ok: false, msg: '原密码不正确' };
+  if (String(newPwd || '').trim().length < 4) return { ok: false, msg: '新密码至少 4 位字符' };
+  const v = verifyStoredCode(db, 'change_pwd', u.email, emailCode);
+  if (!v.ok) return v;
+  u.password = String(newPwd).trim();
+  saveDB(db);
+  return { ok: true, msg: '密码修改成功' };
+}
+
+export function resetPasswordByEmail(email, code, newPwd) {
+  const db = loadDB();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return { ok: false, msg: '请输入正确的安全邮箱' };
+  if (String(newPwd || '').trim().length < 4) return { ok: false, msg: '新密码至少 4 位字符' };
+  const v = verifyStoredCode(db, 'reset', cleanEmail, code);
+  if (!v.ok) return v;
+  const target = Object.values(db.users).find((u) => (u.email || '').toLowerCase() === cleanEmail);
+  if (!target) return { ok: false, msg: '未找到与该邮箱绑定的账号' };
+  target.password = String(newPwd).trim();
+  saveDB(db);
+  return {
+    ok: true,
+    recoveredId: target.id,
+    role: target.role,
+    msg: `密码重置成功！已为您找回专属 ID：${target.id}`,
+  };
+}

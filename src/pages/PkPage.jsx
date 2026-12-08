@@ -5,7 +5,7 @@ import { getPoseLandmarker } from '../core/mediapipe-engine.js';
 import { grantBonusResources } from '../core/forest-state.js';
 import { playTrainCue, playEffectWav, vibrateLight } from '../core/audio-service.js';
 
-export default function PkPage({ user, onRefresh, showToast }) {
+export default function PkPage({ user, onGoHome, onRefresh, showToast }) {
   const [selectedId, setSelectedId] = useState(ACTIONS[0].id);
   const [phase, setPhase] = useState('lobby'); // lobby | playing | result
   const [myReps, setMyReps] = useState(0);
@@ -192,9 +192,18 @@ export default function PkPage({ user, onRefresh, showToast }) {
   return (
     <div className="page-pad">
       <div className="card" style={{ background: 'linear-gradient(135deg,#0f766e,#10b981)', color: '#fff', border: 'none' }}>
-        <div style={{ fontSize: 18, fontWeight: 800 }}>森林赛跑 PK 竞技场</div>
-        <div style={{ fontSize: 12, color: '#ccfbf1', marginTop: 4 }}>
-          实景摄像头骨骼对战 · 精准度优先 · 全程互不见画面保护隐私
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>⚔️ 森林赛跑 PK 竞技场</div>
+            <div style={{ fontSize: 12, color: '#ccfbf1', marginTop: 4 }}>
+              实景摄像头骨骼对战 · 精准度优先 · 全程互不见画面保护隐私
+            </div>
+          </div>
+          {onGoHome && (
+            <button className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', flexShrink: 0 }} onClick={onGoHome}>
+              🌲 回森林
+            </button>
+          )}
         </div>
       </div>
 

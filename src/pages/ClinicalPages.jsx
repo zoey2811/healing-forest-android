@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   analyzePatientHealth,
   getPatientRecords,
@@ -7,7 +7,9 @@ import {
   bindPatient,
   publishTask,
   updateProfile,
-  changePassword,
+  sendEmailCodeAsync,
+  bindEmailWithCode,
+  changePasswordWithCode,
   deleteAccount,
   getCloudEndpoint,
   setCloudEndpoint,
@@ -51,7 +53,7 @@ function RadarChart({ dimensions }) {
   );
 }
 
-export function AnalysisPage({ patientId, onBack }) {
+export function AnalysisPage({ patientId, onBack, backLabel }) {
   const report = analyzePatientHealth(patientId);
   const maxTrend = Math.max(10, ...report.trend7Days.map((t) => t.reps));
 
@@ -59,7 +61,7 @@ export function AnalysisPage({ patientId, onBack }) {
     <div>
       {onBack && (
         <div className="top-bar">
-          <button className="btn btn-secondary btn-sm" onClick={onBack}>← 返回</button>
+          <button className="btn btn-secondary btn-sm" onClick={onBack}>{backLabel || '🌲 返回森林'}</button>
           <span className="top-bar-title">多维康复健康报告</span>
           <span style={{ fontSize: 12, color: '#15803d', fontWeight: 700 }}>{patientId}</span>
         </div>
@@ -306,10 +308,37 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
   const [tab, setTab] = useState(user.role === 'therapist' ? 'settings' : 'achievements');
   const [name, setName] = useState(user.name || '');
   const [email, setEmail] = useState('');
+  const [emailCode, setEmailCode] = useState('');
+  const [emailCooldown, setEmailCooldown] = useState(0);
+  const [emailHintCode, setEmailHintCode] = useState('');
   const [oldPwd, setOldPwd] = useState('');
+  const [pwdCode, setPwdCode] = useState('');
+  const [pwdCooldown, setPwdCooldown] = useState(0);
+  const [pwdHintCode, setPwdHintCode] = useState('');
   const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
   const [delPwd, setDelPwd] = useState('');
   const [cloudUrl, setCloudUrl] = useState(getCloudEndpoint());
+  const timersRef = useRef({});
+
+  useEffect(() => () => {
+    clearInterval(timersRef.current.email);
+    clearInterval(timersRef.current.pwd);
+  }, []);
+
+  const startTimer = (key, setter) => {
+    clearInterval(timersRef.current[key]);
+    setter(60);
+    timersRef.current[key] = setInterval(() => {
+      setter((v) => {
+        if (v <= 1) {
+          clearInterval(timersRef.current[key]);
+          return 0;
+        }
+        return v - 1;
+      });
+    }, 1000);
+  };
 
   const vm = user.role === 'patient' ? getForestViewModel(user.id) : null;
 
@@ -344,28 +373,53 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
         const sx = (img.width - minSide) / 2;
         const sy = (img.height - minSide) / 2;
         ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
-        const dataUrl = cv.toDataURL('image/jpeg', 0.78);
-        handleAvatar(dataUrl);
+        handleAvatar(cv.toDataURL('image/jpeg', 0.78));
       };
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
 
+  const handleSendBindEmailCode = async () => {
+    if (emailCooldown > 0) return;
+    const res = await sendEmailCodeAsync({ email, purpose: 'bind', userId: user.id });
+    showToast(res.msg);
+    if (res.ok) {
+      startTimer('email', setEmailCooldown);
+      if (res.offlineCode) setEmailHintCode(res.offlineCode);
+    }
+  };
+
   const handleBindEmail = () => {
-    const r = updateProfile(user.id, { email });
-    if (!r.ok) return showToast(r.msg);
+    const r = bindEmailWithCode(user.id, email, emailCode);
+    showToast(r.msg);
+    if (!r.ok) return;
     onUserUpdated(r.user);
     setEmail('');
-    showToast('安全邮箱已更新');
+    setEmailCode('');
+    setEmailHintCode('');
+  };
+
+  const handleSendPwdCode = async () => {
+    if (pwdCooldown > 0) return;
+    const res = await sendEmailCodeAsync({ purpose: 'change_pwd', userId: user.id });
+    showToast(res.msg);
+    if (res.ok) {
+      startTimer('pwd', setPwdCooldown);
+      if (res.offlineCode) setPwdHintCode(res.offlineCode);
+    }
   };
 
   const handleChangePwd = () => {
-    const r = changePassword(user.id, oldPwd, newPwd);
+    if (newPwd !== confirmPwd) return showToast('两次输入的新密码不一致');
+    const r = changePasswordWithCode(user.id, oldPwd, pwdCode, newPwd);
     showToast(r.msg);
     if (r.ok) {
       setOldPwd('');
+      setPwdCode('');
       setNewPwd('');
+      setConfirmPwd('');
+      setPwdHintCode('');
     }
   };
 
@@ -460,19 +514,72 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
           </div>
 
           <div className="card">
-            <div className="section-title" style={{ marginBottom: 6 }}>安全邮箱与密码</div>
-            <div style={{ fontSize: 12, color: '#15803d', marginBottom: 10 }}>
-              当前绑定邮箱：{user.email ? maskEmail(user.email) : '未绑定'}
+            <div className="section-title" style={{ marginBottom: 6 }}>📧 安全邮箱绑定与管理</div>
+            <div style={{ fontSize: 12, color: '#15803d', background: '#f4f9f6', padding: '8px 10px', borderRadius: 10, marginBottom: 10 }}>
+              ✉️ 当前安全邮箱：{user.email ? maskEmail(user.email) : '未绑定（用于修改密码与找回账号）'}
             </div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <input className="input-box" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="输入新安全邮箱" />
-              <button className="btn btn-secondary" style={{ flexShrink: 0 }} onClick={handleBindEmail}>绑定</button>
+            <div className="input-group">
+              <input
+                className="input-box"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={user.email ? '输入要换绑的新安全邮箱' : '输入安全邮箱（如 name@qq.com）'}
+              />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-              <input className="input-box" type="password" value={oldPwd} onChange={(e) => setOldPwd(e.target.value)} placeholder="原密码" />
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+              <input
+                className="input-box"
+                maxLength={6}
+                value={emailCode}
+                onChange={(e) => setEmailCode(e.target.value)}
+                placeholder="输入 6 位邮箱验证码"
+              />
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ flexShrink: 0, opacity: emailCooldown > 0 ? 0.6 : 1 }}
+                onClick={handleSendBindEmailCode}
+              >
+                {emailCooldown > 0 ? `${emailCooldown}s后重发` : '发送验证码'}
+              </button>
+            </div>
+            {emailHintCode && (
+              <div style={{ fontSize: 11, color: '#15803d', marginBottom: 8 }}>
+                离线模拟验证码：<b>{emailHintCode}</b>
+              </div>
+            )}
+            <button className="btn btn-primary btn-block btn-sm" onClick={handleBindEmail}>
+              {user.email ? '验证并换绑安全邮箱' : '验证并绑定邮箱'}
+            </button>
+          </div>
+
+          <div className="card">
+            <div className="section-title" style={{ marginBottom: 6 }}>🔐 修改登录密码（需邮箱验证）</div>
+            <div style={{ fontSize: 12, color: '#15803d', background: '#f4f9f6', padding: '8px 10px', borderRadius: 10, marginBottom: 10 }}>
+              {user.email ? `✉️ 将向已绑定邮箱 ${maskEmail(user.email)} 发送验证码` : '⚠️ 请先在上方绑定安全邮箱后再修改密码'}
+            </div>
+            <div className="input-group">
+              <input className="input-box" type="password" value={oldPwd} onChange={(e) => setOldPwd(e.target.value)} placeholder="输入原密码" />
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+              <input className="input-box" maxLength={6} value={pwdCode} onChange={(e) => setPwdCode(e.target.value)} placeholder="输入 6 位邮箱验证码" />
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ flexShrink: 0, opacity: (pwdCooldown > 0 || !user.email) ? 0.6 : 1 }}
+                onClick={handleSendPwdCode}
+              >
+                {pwdCooldown > 0 ? `${pwdCooldown}s后重发` : '获取验证码'}
+              </button>
+            </div>
+            {pwdHintCode && (
+              <div style={{ fontSize: 11, color: '#15803d', marginBottom: 8 }}>
+                离线模拟验证码：<b>{pwdHintCode}</b>
+              </div>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
               <input className="input-box" type="password" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} placeholder="新密码(>=4位)" />
+              <input className="input-box" type="password" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} placeholder="确认新密码" />
             </div>
-            <button className="btn btn-primary btn-block btn-sm" onClick={handleChangePwd}>修改登录密码</button>
+            <button className="btn btn-primary btn-block btn-sm" onClick={handleChangePwd}>验证并修改密码</button>
           </div>
 
           <div className="card">
@@ -497,8 +604,12 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
       )}
 
       <div style={{ display: 'flex', gap: 10 }}>
-        {onBack && <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onBack}>返回工作台</button>}
-        <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onLogout}>切换账号</button>
+        {onBack && (
+          <button className="btn btn-primary" style={{ flex: 1 }} onClick={onBack}>
+            {user.role === 'therapist' ? '🩺 返回工作台' : '🌲 返回森林'}
+          </button>
+        )}
+        <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onLogout}>🔄 切换账号</button>
       </div>
     </div>
   );

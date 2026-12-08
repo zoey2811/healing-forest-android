@@ -13,7 +13,7 @@ import { getForestViewModel } from '../core/forest-state.js';
 import { ACTIONS } from '../core/actions-config.js';
 import { playEffectWav } from '../core/audio-service.js';
 
-export function FriendsPage({ user, onNavigate, showToast }) {
+export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
   const [targetId, setTargetId] = useState('');
   const [, setTick] = useState(0);
   const { therapist, friends } = getFriendsOverview(user.id);
@@ -30,7 +30,10 @@ export function FriendsPage({ user, onNavigate, showToast }) {
   return (
     <div className="page-pad">
       <div className="card">
-        <div className="section-title" style={{ marginBottom: 8 }}>添加病友或绑定康复师</div>
+        <div className="section-head">
+          <span className="section-title">添加病友或绑定康复师</span>
+          {onGoHome && <button className="btn btn-secondary btn-sm" onClick={onGoHome}>🌲 回森林</button>}
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             className="input-box"

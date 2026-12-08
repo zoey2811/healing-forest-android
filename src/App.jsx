@@ -1,5 +1,13 @@
 import React, { Component, useState } from 'react';
 import { getCurrentUser, logout } from './core/account-service.js';
+import LoginPage from './pages/LoginPage.jsx';
+import ForestHomePage from './pages/ForestHomePage.jsx';
+import ZoneScenePage from './pages/ZoneScenePage.jsx';
+import TrainHubPage from './pages/TrainHubPage.jsx';
+import TrainPage from './pages/TrainPage.jsx';
+import PkPage from './pages/PkPage.jsx';
+import { FriendsPage, ChatPage, VisitForestPage } from './pages/SocialPages.jsx';
+import { AnalysisPage, TherapistPage, ProfilePage } from './pages/ClinicalPages.jsx';
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -16,8 +24,14 @@ class ErrorBoundary extends Component {
           <div style={{ fontSize: 38 }}>🌿</div>
           <div style={{ fontSize: 16, fontWeight: 800, marginTop: 10 }}>森林页面已自动保护</div>
           <div style={{ fontSize: 12, color: '#5b7b6c', margin: '8px 0 18px' }}>{this.state.msg}</div>
-          <button className="btn btn-primary" onClick={() => { this.setState({ hasError: false, msg: '' }); this.props.onRecover && this.props.onRecover(); }}>
-            返回首页继续使用
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              this.setState({ hasError: false, msg: '' });
+              this.props.onRecover && this.props.onRecover();
+            }}
+          >
+            🌲 返回森林首页
           </button>
         </div>
       );
@@ -25,20 +39,14 @@ class ErrorBoundary extends Component {
     return this.props.children;
   }
 }
-import LoginPage from './pages/LoginPage.jsx';
-import ForestHomePage from './pages/ForestHomePage.jsx';
-import ZoneScenePage from './pages/ZoneScenePage.jsx';
-import TrainHubPage from './pages/TrainHubPage.jsx';
-import TrainPage from './pages/TrainPage.jsx';
-import PkPage from './pages/PkPage.jsx';
-import { FriendsPage, ChatPage, VisitForestPage } from './pages/SocialPages.jsx';
-import { AnalysisPage, TherapistPage, ProfilePage } from './pages/ClinicalPages.jsx';
 
+// 与原微信小程序 bottom-dock 1:1 保持完全一致的 6 栏导航
 const PATIENT_TABS = [
-  { id: 'home', label: '森林', icon: '🌲' },
+  { id: 'home', label: '森林', icon: '🏡' },
   { id: 'train-hub', label: '训练', icon: '🎯' },
-  { id: 'pk', label: 'PK', icon: '🏆' },
   { id: 'friends', label: '好友', icon: '💬' },
+  { id: 'pk', label: 'PK', icon: '⚔️' },
+  { id: 'analysis', label: '报告', icon: '📊' },
   { id: 'profile', label: '我的', icon: '👤' },
 ];
 
@@ -56,12 +64,18 @@ export default function App() {
   const showToast = (msg) => {
     setToast(String(msg || ''));
     clearTimeout(window.__hfToastTimer);
-    window.__hfToastTimer = setTimeout(() => setToast(''), 2200);
+    window.__hfToastTimer = setTimeout(() => setToast(''), 3200);
   };
 
   const navigate = (name, params = {}) => {
     setHistory((h) => [...h.slice(-8), route]);
     setRoute({ name, params });
+    window.scrollTo(0, 0);
+  };
+
+  const goHome = () => {
+    setHistory([]);
+    setRoute({ name: user && user.role === 'therapist' ? 'therapist' : 'home', params: {} });
     window.scrollTo(0, 0);
   };
 
@@ -95,101 +109,106 @@ export default function App() {
   const showBottomTab =
     user &&
     user.role === 'patient' &&
-    ['home', 'train-hub', 'pk', 'friends', 'profile'].includes(route.name);
+    ['home', 'train-hub', 'friends', 'pk', 'analysis', 'profile'].includes(route.name);
 
   return (
-    <ErrorBoundary onRecover={() => setRoute({ name: user ? (user.role === 'therapist' ? 'therapist' : 'home') : 'login', params: {} })}>
-    <div className={`app-shell ${showBottomTab ? '' : 'no-tab'}`}>
-      {toast && <div className="toast-banner">{toast}</div>}
+    <ErrorBoundary onRecover={goHome}>
+      <div className={`app-shell ${showBottomTab ? '' : 'no-tab'}`}>
+        {toast && <div className="toast-banner">{toast}</div>}
 
-      {!user || route.name === 'login' ? (
-        <LoginPage onLoginSuccess={handleLoginSuccess} showToast={showToast} />
-      ) : route.name === 'home' ? (
-        <ForestHomePage
-          user={user}
-          onNavigate={navigate}
-          refreshKey={refreshKey}
-          onRefresh={triggerRefresh}
-          showToast={showToast}
-        />
-      ) : route.name === 'zone-scene' ? (
-        <ZoneScenePage
-          zoneId={route.params.zoneId}
-          ownerId={route.params.ownerId || user.id}
-          readonly={!!route.params.readonly}
-          onBack={goBack}
-          onRefresh={triggerRefresh}
-          showToast={showToast}
-        />
-      ) : route.name === 'train-hub' ? (
-        <TrainHubPage user={user} onNavigate={navigate} />
-      ) : route.name === 'train' ? (
-        <TrainPage
-          user={user}
-          params={route.params}
-          onBack={goBack}
-          onRefresh={triggerRefresh}
-          showToast={showToast}
-        />
-      ) : route.name === 'pk' ? (
-        <PkPage user={user} onRefresh={triggerRefresh} showToast={showToast} />
-      ) : route.name === 'friends' ? (
-        <FriendsPage user={user} onNavigate={navigate} showToast={showToast} />
-      ) : route.name === 'chat' ? (
-        <ChatPage
-          user={user}
-          peerId={route.params.peerId}
-          onNavigate={navigate}
-          onBack={goBack}
-          showToast={showToast}
-        />
-      ) : route.name === 'visit-forest' ? (
-        <VisitForestPage
-          user={user}
-          friendId={route.params.friendId}
-          onNavigate={navigate}
-          onBack={goBack}
-          onRefresh={triggerRefresh}
-          showToast={showToast}
-        />
-      ) : route.name === 'analysis' ? (
-        <AnalysisPage patientId={route.params.patientId || user.id} onBack={goBack} />
-      ) : route.name === 'therapist' ? (
-        <TherapistPage
-          user={user}
-          onNavigate={navigate}
-          onLogout={handleLogout}
-          showToast={showToast}
-        />
-      ) : (
-        <ProfilePage
-          user={user}
-          onUserUpdated={setUser}
-          onLogout={handleLogout}
-          onBack={user.role === 'therapist' ? goBack : null}
-          showToast={showToast}
-        />
-      )}
+        {!user || route.name === 'login' ? (
+          <LoginPage onLoginSuccess={handleLoginSuccess} showToast={showToast} />
+        ) : route.name === 'home' ? (
+          <ForestHomePage
+            user={user}
+            onNavigate={navigate}
+            onLogout={handleLogout}
+            refreshKey={refreshKey}
+            onRefresh={triggerRefresh}
+            showToast={showToast}
+          />
+        ) : route.name === 'zone-scene' ? (
+          <ZoneScenePage
+            zoneId={route.params.zoneId}
+            ownerId={route.params.ownerId || user.id}
+            readonly={!!route.params.readonly}
+            onBack={goBack}
+            onRefresh={triggerRefresh}
+            showToast={showToast}
+          />
+        ) : route.name === 'train-hub' ? (
+          <TrainHubPage user={user} onNavigate={navigate} onGoHome={goHome} />
+        ) : route.name === 'train' ? (
+          <TrainPage
+            user={user}
+            params={route.params}
+            onBack={goHome}
+            onRefresh={triggerRefresh}
+            showToast={showToast}
+          />
+        ) : route.name === 'pk' ? (
+          <PkPage user={user} onGoHome={goHome} onRefresh={triggerRefresh} showToast={showToast} />
+        ) : route.name === 'friends' ? (
+          <FriendsPage user={user} onNavigate={navigate} onGoHome={goHome} showToast={showToast} />
+        ) : route.name === 'chat' ? (
+          <ChatPage
+            user={user}
+            peerId={route.params.peerId}
+            onNavigate={navigate}
+            onBack={goBack}
+            showToast={showToast}
+          />
+        ) : route.name === 'visit-forest' ? (
+          <VisitForestPage
+            user={user}
+            friendId={route.params.friendId}
+            onNavigate={navigate}
+            onBack={goBack}
+            onRefresh={triggerRefresh}
+            showToast={showToast}
+          />
+        ) : route.name === 'analysis' ? (
+          <AnalysisPage
+            patientId={route.params.patientId || user.id}
+            onBack={goHome}
+            backLabel={user.role === 'therapist' ? '🩺 返回工作台' : '🌲 返回森林'}
+          />
+        ) : route.name === 'therapist' ? (
+          <TherapistPage
+            user={user}
+            onNavigate={navigate}
+            onLogout={handleLogout}
+            showToast={showToast}
+          />
+        ) : (
+          <ProfilePage
+            user={user}
+            onUserUpdated={setUser}
+            onLogout={handleLogout}
+            onBack={goHome}
+            showToast={showToast}
+          />
+        )}
 
-      {showBottomTab && (
-        <nav className="bottom-nav">
-          {PATIENT_TABS.map((t) => (
-            <div
-              key={t.id}
-              className={`nav-item ${route.name === t.id ? 'active' : ''}`}
-              onClick={() => {
-                setHistory([]);
-                setRoute({ name: t.id, params: {} });
-                window.scrollTo(0, 0);
-              }}
-            >
-              <span className="nav-icon">{t.icon}</span>
-              <span>{t.label}</span>
-            </div>
-          ))}
-        </nav>
-      )}
-    </div>
+        {showBottomTab && (
+          <nav className="bottom-nav">
+            {PATIENT_TABS.map((t) => (
+              <div
+                key={t.id}
+                className={`nav-item ${route.name === t.id ? 'active' : ''}`}
+                onClick={() => {
+                  setHistory([]);
+                  setRoute({ name: t.id, params: {} });
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <span className="nav-icon">{t.icon}</span>
+                <span>{t.label}</span>
+              </div>
+            ))}
+          </nav>
+        )}
+      </div>
     </ErrorBoundary>
   );
 }
