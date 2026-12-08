@@ -1,0 +1,13 @@
+{
+  "appId": "com.healingforest.rehab",
+  "appName": "治愈森林",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

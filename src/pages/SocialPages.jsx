@@ -1,0 +1,325 @@
+import React, { useState } from 'react';
+import {
+  getFriendsOverview,
+  addFriendById,
+  getMessages,
+  sendMessage,
+  getOrStartPact,
+  checkInPact,
+  waterFriendForest,
+  getUserById,
+} from '../core/account-service.js';
+import { getForestViewModel } from '../core/forest-state.js';
+import { ACTIONS } from '../core/actions-config.js';
+import { playEffectWav } from '../core/audio-service.js';
+
+export function FriendsPage({ user, onNavigate, showToast }) {
+  const [targetId, setTargetId] = useState('');
+  const [, setTick] = useState(0);
+  const { therapist, friends } = getFriendsOverview(user.id);
+
+  const handleAdd = () => {
+    const r = addFriendById(user.id, targetId);
+    showToast(r.msg);
+    if (r.ok) {
+      setTargetId('');
+      setTick((t) => t + 1);
+    }
+  };
+
+  return (
+    <div className="page-pad">
+      <div className="card">
+        <div className="section-title" style={{ marginBottom: 8 }}>添加病友或绑定康复师</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            className="input-box"
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+            placeholder="输入专属 ID（如 P1002 或 T2001）"
+          />
+          <button className="btn btn-primary" style={{ flexShrink: 0 }} onClick={handleAdd}>添加</button>
+        </div>
+      </div>
+
+      {therapist && (
+        <div className="card">
+          <div className="section-title" style={{ marginBottom: 10 }}>我的主治康复师</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="avatar-circle">{therapist.avatar || '🩺'}</div>
+              <div>
+                <div style={{ fontWeight: 800 }}>{therapist.name}</div>
+                <div style={{ fontSize: 12, color: '#5b7b6c' }}>ID: {therapist.id}</div>
+              </div>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={() => onNavigate('chat', { peerId: therapist.id })}>
+              发消息
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <div className="section-head">
+          <span className="section-title">康复病友列表</span>
+          <span className="section-sub">{friends.length} 位</span>
+        </div>
+        {friends.length === 0 ? (
+          <div style={{ fontSize: 13, color: '#6b8b7b', textAlign: 'center', padding: 14 }}>
+            暂无病友，输入专属 ID 即可添加同行伙伴
+          </div>
+        ) : (
+          friends.map((f) => (
+            <div
+              key={f.id}
+              style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '10px 0', borderBottom: '1px solid #eef6f1', gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="avatar-circle">{f.avatar || '🌿'}</div>
+                <div>
+                  <div style={{ fontWeight: 800 }}>{f.name}</div>
+                  <div style={{ fontSize: 11, color: '#5b7b6c' }}>ID: {f.id}</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('visit-forest', { friendId: f.id })}>
+                  串门
+                </button>
+                <button className="btn btn-primary btn-sm" onClick={() => onNavigate('chat', { peerId: f.id })}>
+                  聊天
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
+  const peer = getUserById(peerId);
+  const [text, setText] = useState('');
+  const [rxOpen, setRxOpen] = useState(false);
+  const [rxAction, setRxAction] = useState(ACTIONS[0].id);
+  const [rxReps, setRxReps] = useState(10);
+  const [rxAngle, setRxAngle] = useState(85);
+  const [, setTick] = useState(0);
+
+  if (!peer) {
+    return (
+      <div className="page-pad">
+        <button className="btn btn-secondary" onClick={onBack}>← 返回</button>
+        <div className="card" style={{ marginTop: 12 }}>未找到对话用户</div>
+      </div>
+    );
+  }
+
+  const messages = getMessages(user.id, peer.id);
+  const isPeerPatient = peer.role === 'patient' && user.role === 'patient';
+  const pact = isPeerPatient ? getOrStartPact(user.id, peer.id, false) : null;
+
+  const handleSend = () => {
+    if (!text.trim()) return;
+    sendMessage({ fromUser: user, toId: peer.id, type: 'text', text: text.trim() });
+    setText('');
+    setTick((t) => t + 1);
+  };
+
+  const handlePetCheer = () => {
+    sendMessage({
+      fromUser: user,
+      toId: peer.id,
+      type: 'pet_cheer',
+      text: '🐿️ 我派【松果小松鼠】来给你打气加油啦，今天一起完成康复目标！',
+    });
+    playEffectWav('pet_chirp');
+    setTick((t) => t + 1);
+  };
+
+  const handleSendRx = () => {
+    const act = ACTIONS.find((a) => a.id === rxAction) || ACTIONS[0];
+    sendMessage({
+      fromUser: user,
+      toId: peer.id,
+      type: 'rx_action',
+      text: `处方卡片：${act.name}（目标 ${rxReps} 次，角度 ${rxAngle}°）`,
+      payload: { actionId: act.id, actionName: act.name, targetReps: Number(rxReps), targetAngle: Number(rxAngle) },
+    });
+    setRxOpen(false);
+    showToast('已发送定制康复处方卡片');
+    setTick((t) => t + 1);
+  };
+
+  const handlePactCheckIn = () => {
+    if (!pact) {
+      getOrStartPact(user.id, peer.id, true);
+      showToast('已开启 7 天康复同行契约！');
+    } else {
+      const r = checkInPact(user.id, peer.id);
+      showToast(r.msg);
+    }
+    setTick((t) => t + 1);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+      <div className="top-bar">
+        <button className="btn btn-secondary btn-sm" onClick={onBack}>← 返回</button>
+        <span className="top-bar-title">{peer.name}</span>
+        {isPeerPatient ? (
+          <button className="btn btn-secondary btn-sm" onClick={handlePactCheckIn}>
+            {pact ? `契约 ${pact.progressDays}/7` : '开7天契约'}
+          </button>
+        ) : (
+          <span style={{ fontSize: 12, color: '#15803d', fontWeight: 700 }}>{peer.id}</span>
+        )}
+      </div>
+
+      <div className="page-pad" style={{ flex: 1 }}>
+        {messages.map((m) => {
+          const mine = m.fromId === user.id;
+          return (
+            <div key={m.id} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', marginBottom: 10 }}>
+              <div style={{
+                maxWidth: '80%',
+                background: mine ? '#dcfce7' : '#fff',
+                border: '1px solid rgba(22,163,74,0.16)',
+                borderRadius: 14,
+                padding: '10px 12px',
+                fontSize: 13,
+              }}>
+                <div style={{ fontSize: 11, color: '#5b7b6c', marginBottom: 3 }}>{m.fromName}</div>
+                <div>{m.text}</div>
+                {m.type === 'rx_action' && user.role === 'patient' && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ marginTop: 8 }}
+                    onClick={() =>
+                      onNavigate('train', {
+                        actionId: m.payload.actionId,
+                        targetReps: m.payload.targetReps,
+                        targetAngle: m.payload.targetAngle,
+                        replyTo: m.fromId,
+                      })
+                    }
+                  >
+                    一键开始处方训练
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ padding: '10px 12px 16px', background: '#fff', borderTop: '1px solid #e2efe7' }}>
+        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+          <button className="btn btn-secondary btn-sm" onClick={handlePetCheer}>🐿️ 动物打气</button>
+          {user.role === 'therapist' && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setRxOpen(true)}>🩺 发处方卡片</button>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            className="input-box"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="输入鼓励或康复交流消息..."
+          />
+          <button className="btn btn-primary" style={{ flexShrink: 0 }} onClick={handleSend}>发送</button>
+        </div>
+      </div>
+
+      {rxOpen && (
+        <div className="modal-mask">
+          <div className="modal-card">
+            <div className="section-title" style={{ marginBottom: 10 }}>发送定制角度处方卡片</div>
+            <div className="input-group">
+              <label className="input-label">训练动作</label>
+              <select className="input-box" value={rxAction} onChange={(e) => setRxAction(e.target.value)}>
+                {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div className="input-group">
+                <label className="input-label">目标次数</label>
+                <input className="input-box" type="number" value={rxReps} onChange={(e) => setRxReps(e.target.value)} />
+              </div>
+              <div className="input-group">
+                <label className="input-label">目标角度(°)</label>
+                <input className="input-box" type="number" value={rxAngle} onChange={(e) => setRxAngle(e.target.value)} />
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setRxOpen(false)}>取消</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSendRx}>发送处方</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function VisitForestPage({ user, friendId, onNavigate, onBack, onRefresh, showToast }) {
+  const friend = getUserById(friendId);
+  if (!friend) {
+    return (
+      <div className="page-pad">
+        <button className="btn btn-secondary" onClick={onBack}>← 返回</button>
+        <div className="card" style={{ marginTop: 12 }}>未找到该好友</div>
+      </div>
+    );
+  }
+  const vm = getForestViewModel(friend.id);
+
+  const handleWater = () => {
+    const r = waterFriendForest(user.id, friend.id);
+    if (r.ok) {
+      playEffectWav('pet_chirp');
+      onRefresh();
+    }
+    showToast(r.msg);
+  };
+
+  return (
+    <div>
+      <div className="top-bar">
+        <button className="btn btn-secondary btn-sm" onClick={onBack}>← 返回</button>
+        <span className="top-bar-title">{friend.name} 的森林</span>
+        <button className="btn btn-primary btn-sm" onClick={handleWater}>送晨露 +5☀️</button>
+      </div>
+      <div className="page-pad">
+        <div className="card">
+          <div className="section-head">
+            <span className="section-title">只读实景漫步（{vm.forestRank}）</span>
+            <span className="section-sub">总等级 {vm.totalLevel}/{vm.maxTotalLevel}</span>
+          </div>
+          <div className="zone-grid">
+            {vm.zones.map((z) => (
+              <div
+                key={z.id}
+                className="zone-tile"
+                onClick={() => onNavigate('zone-scene', { zoneId: z.id, ownerId: friend.id, readonly: true })}
+              >
+                <img src={z.thumb} alt={z.name} />
+                <div className="zone-overlay">
+                  <span className="zone-lv-tag">Lv.{z.level}</span>
+                  <div>
+                    <div className="zone-name">{z.name}</div>
+                    <div className="zone-sub">点击实景漫步</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

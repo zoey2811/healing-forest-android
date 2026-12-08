@@ -1,0 +1,600 @@
+/**
+ * 康复动作标准配置表（含治愈森林经营玩法映射）
+ * 所有阈值角度单位：度。修改阈值只需改本文件，无需改代码。
+ *
+ * 关键点索引（微信 VisionKit 人体关键点顺序 0-17）：
+ * 0 nose        1 neck          2 right_shoulder 3 right_elbow
+ * 4 right_wrist 5 left_shoulder 6 left_elbow     7 left_wrist
+ * 8 right_hip   9 right_knee    10 right_ankle   11 left_hip
+ * 12 left_knee  13 left_ankle   14 right_eye     15 left_eye
+ * 16 right_ear  17 left_ear
+ * 注意：left/right 为用户本人的左右（镜像显示时画面左右相反）。
+ *
+ * main 两种测量方式：
+ *  - { type:'joint', a, v, b }  三点夹角，v 为顶点
+ *  - { type:'axis', from, to }  肢体相对“竖直向下”的角度（0°=自然下垂，90°=水平）
+ * 使用 axis 的好处：手臂/腿部动作不需要躯干（髋/肩）同时入画。
+ */
+
+// 火柴人骨架连线（关键点索引对）
+const EDGES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [1, 5], [5, 6], [6, 7],
+  [2, 8], [8, 9], [9, 10], [5, 11], [11, 12], [12, 13],
+  [0, 14], [0, 15], [14, 16], [15, 17],
+];
+
+// 标准姿势构造器：传入需要覆盖的关键点，其余用默认站立姿势补齐
+function P(overrides) {
+  const base = {
+    0: [0.5, 0.08], 1: [0.5, 0.16],
+    14: [0.47, 0.07], 15: [0.53, 0.07], 16: [0.45, 0.09], 17: [0.55, 0.09],
+    2: [0.42, 0.19], 3: [0.40, 0.33], 4: [0.39, 0.46],
+    5: [0.58, 0.19], 6: [0.60, 0.33], 7: [0.61, 0.46],
+    8: [0.46, 0.52], 9: [0.46, 0.71], 10: [0.46, 0.91],
+    11: [0.54, 0.52], 12: [0.54, 0.71], 13: [0.54, 0.91],
+  };
+  const p = Object.assign({}, base);
+  Object.keys(overrides).forEach(function (k) { p[k] = overrides[k]; });
+  const arr = [];
+  for (let i = 0; i < 18; i++) arr.push(p[i] ? [p[i][0], p[i][1]] : base[i]);
+  return arr;
+}
+
+const BODY_PARTS = [
+  { id: 'all', name: '全部', icon: '✨' },
+  { id: 'shoulder', name: '肩部灵动', icon: '🌤️' },
+  { id: 'arm', name: '肘臂力量', icon: '💪' },
+  { id: 'core', name: '躯干平衡', icon: '🎋' },
+  { id: 'leg', name: '下肢稳健', icon: '🦵' },
+];
+
+const ACTIONS = [
+  {
+    id: 'shoulder_abduction',
+    bodyPart: 'shoulder',
+    bodyPartLabel: '肩部灵动',
+    name: '肩关节外展（侧平举）',
+    desc: '手臂从身体两侧抬起至与肩齐平，改善肩关节活动度（拍上半身即可）',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左手', right: '右手' },
+    main: { type: 'axis', from: 'SHOULDER', to: 'ELBOW' }, // 上臂与竖直向下夹角
+    dir: 'up',
+    startRange: [0, 22],     // 手臂自然垂放（放宽）
+    endRange: [72, 110],     // 抬到与肩齐平上下（放宽）
+    restoreRange: [0, 30],   // 还原姿态：手臂放松垂在身侧
+    holdMs: 1000,
+    overLimit: { max: 125, prompt: '手臂放低一点，别高过树梢哦' },
+    constraints: [
+      // 只在明显弯曲时提示，阈值放宽避免正常动作被误判
+      { type: 'joint', points: ['SHOULDER', 'ELBOW', 'WRIST'], min: 135, prompt: '手肘像树枝一样伸展开一点' },
+    ],
+    prompts: {
+      ready: '请将手臂自然垂放，直接说“开始”即可召唤甘露',
+      start: '开始抬起手臂，汇聚云朵召唤甘露',
+      tooLow: '手再抬高一点，举到与肩齐平来凝聚云雨',
+      repDone: '甘露凝结成功',
+    },
+    needPoints: ['SHOULDER', 'ELBOW'],
+    partName: '手臂',
+    repsPerSet: 10,
+    poseStart: P({ 3: [0.40, 0.33], 4: [0.39, 0.46], 6: [0.60, 0.33], 7: [0.61, 0.46] }),
+    poseEnd: P({ 3: [0.25, 0.19], 4: [0.10, 0.19], 6: [0.75, 0.19], 7: [0.90, 0.19] }),
+    forestMeta: {
+      shortActionName: '侧平举',
+      magicName: '唤雨凝露',
+      magicIcon: '🌤️',
+      magicSubtitle: '展开双臂汇聚晨云，为晨露花圃洒下甘霖',
+      resourceKey: 'dew',
+      resourceName: '晨曦甘露',
+      resourceIcon: '💧',
+      rewardPerRep: 1,
+      bonusPerSet: 5,
+      sunlightPerSet: 10,
+      zoneId: 'flower_bed',
+      zoneName: '晨露花圃',
+      themeColor: '#38BDF8',
+      voiceKeywords: [
+        '侧平举', '测平举', '册平举', '侧平局', '平举',
+        '肩关节外展', '肩外展', '肩关节', '外展', '抬手臂', '举手臂', '肩膀',
+        '第一个', '第一项', '动作一',
+        '唤雨凝露', '唤雨', '凝露', '浇水', '甘露',
+      ],
+    },
+  },
+  {
+    id: 'elbow_flexion',
+    bodyPart: 'arm',
+    bodyPartLabel: '肘臂力量',
+    name: '屈肘弯举（肘关节屈伸）',
+    desc: '大臂贴紧身体，前臂向上弯举再还原，改善肘关节活动度（拍上半身即可）',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左手', right: '右手' },
+    main: { type: 'joint', a: 'SHOULDER', v: 'ELBOW', b: 'WRIST' }, // 肘关节内角
+    dir: 'down',
+    startRange: [145, 180],  // 手臂伸直（放宽）
+    endRange: [28, 75],      // 屈肘到位（放宽）
+    restoreRange: [150, 180], // 还原姿态：前臂放下、手臂伸直放松
+    holdMs: 1000,
+    overLimit: { min: 18, prompt: '稍微伸开一点，不要弯过头' },
+    constraints: [
+      { type: 'axis', points: ['SHOULDER', 'ELBOW'], max: 40, prompt: '稳住水桶，大臂贴紧身体不要甩动' },
+    ],
+    prompts: {
+      ready: '请将手臂伸直垂放，直接说“开始”即可古井汲泉',
+      start: '开始向上弯举前臂，提拉古井木桶',
+      tooLow: '手肘再弯一点，把泉水桶提上来',
+      repDone: '汲取清泉成功',
+    },
+    needPoints: ['SHOULDER', 'ELBOW', 'WRIST'],
+    partName: '手臂',
+    repsPerSet: 10,
+    poseStart: P({}),
+    poseEnd: P({ 3: [0.38, 0.34], 4: [0.33, 0.20], 6: [0.62, 0.34], 7: [0.67, 0.20] }),
+    forestMeta: {
+      shortActionName: '屈肘弯举',
+      magicName: '古井汲泉',
+      magicIcon: '🪣',
+      magicSubtitle: '弯举前臂提拉木桶，为森林水车注入清冽山泉',
+      resourceKey: 'spring',
+      resourceName: '森林清泉',
+      resourceIcon: '🌊',
+      rewardPerRep: 1,
+      bonusPerSet: 5,
+      sunlightPerSet: 10,
+      zoneId: 'water_mill',
+      zoneName: '清泉水车',
+      themeColor: '#34D399',
+      voiceKeywords: [
+        '屈肘弯举', '曲肘弯举', '屈走弯举', '屈肘', '曲肘', '弯举', '弯矩', '玩具',
+        '肘关节屈伸', '肘关节', '肘屈伸', '弯手臂', '弯手肘', '手肘',
+        '第二个', '第二项', '动作二',
+        '古井汲泉', '汲泉', '极泉', '提水', '打水', '清泉',
+      ],
+    },
+  },
+  {
+    id: 'straight_leg_raise',
+    bodyPart: 'leg',
+    bodyPartLabel: '下肢稳健',
+    name: '直腿前抬高',
+    desc: '膝盖伸直，将腿向前抬至约45度再还原（侧身站立或坐姿，只要腿在画面里）',
+    facing: 'side',
+    side: 'auto',
+    sideName: { left: '左腿', right: '右腿' },
+    main: { type: 'axis', from: 'HIP', to: 'KNEE' }, // 大腿与竖直向下夹角
+    dir: 'up',
+    startRange: [0, 15],     // 自然站立/坐姿，腿垂直向下
+    endRange: [28, 62],      // 抬高约45°（放宽）
+    restoreRange: [0, 25],   // 还原姿态：腿放松垂下
+    holdMs: 1000,
+    overLimit: { max: 72, prompt: '放低一点，抬到45度就好' },
+    constraints: [
+      { type: 'joint', points: ['HIP', 'KNEE', 'ANKLE'], min: 145, prompt: '膝盖伸直再抬，让大地能量顺畅流动' },
+    ],
+    prompts: {
+      ready: '请侧身站立或坐好，直接说“开始”即可唤醒大地',
+      start: '开始向前抬腿，凝聚大地沃土能量',
+      tooLow: '腿再抬高一点，把能量球送到树根',
+      repDone: '唤醒沃土成功',
+    },
+    needPoints: ['HIP', 'KNEE', 'ANKLE'],
+    partName: '腿部',
+    repsPerSet: 8,
+    poseStart: P({
+      0: [0.52, 0.08], 1: [0.52, 0.16],
+      2: [0.50, 0.18], 3: [0.50, 0.18], 4: [0.49, 0.18],
+      5: [0.54, 0.18], 6: [0.54, 0.18], 7: [0.55, 0.18],
+      8: [0.50, 0.52], 9: [0.50, 0.72], 10: [0.50, 0.91],
+      11: [0.53, 0.52], 12: [0.53, 0.72], 13: [0.53, 0.91],
+    }),
+    poseEnd: P({
+      0: [0.52, 0.08], 1: [0.52, 0.16],
+      2: [0.50, 0.18], 3: [0.50, 0.18], 4: [0.49, 0.18],
+      5: [0.54, 0.18], 6: [0.54, 0.18], 7: [0.55, 0.18],
+      8: [0.50, 0.52], 9: [0.60, 0.44], 10: [0.69, 0.38],
+      11: [0.53, 0.52], 12: [0.53, 0.72], 13: [0.53, 0.91],
+    }),
+    forestMeta: {
+      shortActionName: '直腿抬高',
+      magicName: '唤醒大地',
+      magicIcon: '🌱',
+      magicSubtitle: '伸直膝盖向前抬腿，唤醒沉睡树根与松果林地',
+      resourceKey: 'soil',
+      resourceName: '生机沃土',
+      resourceIcon: '🪨',
+      rewardPerRep: 1,
+      bonusPerSet: 6,
+      sunlightPerSet: 12,
+      zoneId: 'pine_grove',
+      zoneName: '松果林地',
+      themeColor: '#FBBF24',
+      voiceKeywords: [
+        '直腿前抬高', '直腿抬高', '直腿', '直退', '前抬高', '前抬腿', '抬腿', '抬退', '抬大腿',
+        '第三个', '第三项', '动作三',
+        '唤醒大地', '沃土', '松果', '松土',
+      ],
+    },
+  },
+  {
+    id: 'seated_knee_extension',
+    bodyPart: 'leg',
+    bodyPartLabel: '下肢稳健',
+    name: '坐姿伸膝（膝关节屈伸）',
+    desc: '坐姿下将小腿匀速抬起至膝盖伸直，保持后缓慢还原（侧身而坐，只要腿在画面里）',
+    facing: 'side',
+    side: 'auto',
+    sideName: { left: '左腿', right: '右腿' },
+    main: { type: 'joint', a: 'HIP', v: 'KNEE', b: 'ANKLE' }, // 膝关节内角
+    dir: 'up',
+    startRange: [70, 105],   // 坐姿屈膝约90°（放宽）
+    endRange: [140, 178],    // 伸直到位（放宽）
+    restoreRange: [70, 115],  // 还原姿态：小腿自然垂下回到90°附近
+    holdMs: 1200,
+    overLimit: { max: 180, prompt: '微微放松，不要把膝盖绷死' },
+    constraints: [
+      { type: 'speed', maxDegPerSec: 60, prompt: '慢一点，藤蔓需要匀速生长哦' },
+    ],
+    prompts: {
+      ready: '请侧身坐好，直接说“开始”即可催生藤桥',
+      start: '开始匀速伸直小腿，让青藤向对岸生长',
+      tooLow: '小腿再伸直一点，藤桥马上就连通啦',
+      repDone: '灵木藤桥加固成功',
+    },
+    needPoints: ['HIP', 'KNEE', 'ANKLE'],
+    partName: '腿部',
+    repsPerSet: 10,
+    poseStart: P({
+      0: [0.40, 0.10], 1: [0.38, 0.20],
+      2: [0.36, 0.22], 3: [0.34, 0.36], 4: [0.32, 0.49],
+      5: [0.40, 0.22], 6: [0.38, 0.36], 7: [0.36, 0.49],
+      8: [0.40, 0.58], 9: [0.58, 0.60], 10: [0.56, 0.80],
+      11: [0.42, 0.58], 12: [0.60, 0.60], 13: [0.58, 0.80],
+    }),
+    poseEnd: P({
+      0: [0.40, 0.10], 1: [0.38, 0.20],
+      2: [0.36, 0.22], 3: [0.34, 0.36], 4: [0.32, 0.49],
+      5: [0.40, 0.22], 6: [0.38, 0.36], 7: [0.36, 0.49],
+      8: [0.40, 0.58], 9: [0.62, 0.58], 10: [0.84, 0.52],
+      11: [0.42, 0.58], 12: [0.64, 0.58], 13: [0.86, 0.52],
+    }),
+    forestMeta: {
+      shortActionName: '坐姿伸膝',
+      magicName: '催生藤桥',
+      magicIcon: '🌿',
+      magicSubtitle: '匀速抬起小腿伸展膝盖，催生跨越溪流的灵木藤桥',
+      resourceKey: 'wood',
+      resourceName: '千年灵木',
+      resourceIcon: '🪵',
+      rewardPerRep: 1,
+      bonusPerSet: 5,
+      sunlightPerSet: 10,
+      zoneId: 'vine_bridge',
+      zoneName: '溪流藤桥',
+      themeColor: '#A78BFA',
+      voiceKeywords: [
+        '坐姿伸膝', '坐姿深膝', '坐姿身膝', '坐姿生膝', '伸膝', '深膝', '身膝', '生膝',
+        '膝关节屈伸', '膝关节', '伸小腿', '抬小腿', '坐姿', '膝盖',
+        '第四个', '第四项', '动作四',
+        '催生藤桥', '藤桥', '架桥', '灵木',
+      ],
+    },
+  },
+  // ====== 新增 6 大分部位康复魔法动作（共 10 项） ======
+  {
+    id: 'shoulder_flexion',
+    bodyPart: 'shoulder',
+    bodyPartLabel: '肩部灵动',
+    name: '肩关节前屈（前平举）',
+    desc: '侧身站立或坐姿，手臂向前平举至与肩齐平，改善肩前屈活动度（拍上半身即可）',
+    facing: 'side',
+    side: 'auto',
+    sideName: { left: '左手', right: '右手' },
+    main: { type: 'axis', from: 'SHOULDER', to: 'ELBOW' },
+    dir: 'up',
+    startRange: [0, 22],
+    endRange: [72, 115],
+    restoreRange: [0, 28],
+    holdMs: 1000,
+    overLimit: { max: 135, prompt: '手臂举到与肩齐平即可，不用太高' },
+    constraints: [
+      { type: 'joint', points: ['SHOULDER', 'ELBOW', 'WRIST'], min: 135, prompt: '手肘尽量伸直向前托起阳光' },
+    ],
+    prompts: {
+      ready: '请侧身面对镜头自然垂放手臂，说“开始”即可采撷晨光',
+      start: '向前平举手臂，托起温暖的森林太阳',
+      tooLow: '手臂再往前抬高一点，把太阳送到树冠',
+      repDone: '采撷晨光成功',
+    },
+    needPoints: ['SHOULDER', 'ELBOW'],
+    partName: '手臂',
+    repsPerSet: 10,
+    poseStart: P({
+      2: [0.48, 0.19], 3: [0.48, 0.34], 4: [0.48, 0.47],
+      5: [0.52, 0.19], 6: [0.52, 0.34], 7: [0.52, 0.47],
+    }),
+    poseEnd: P({
+      2: [0.48, 0.19], 3: [0.64, 0.19], 4: [0.80, 0.19],
+      5: [0.52, 0.19], 6: [0.68, 0.21], 7: [0.82, 0.21],
+    }),
+    forestMeta: {
+      shortActionName: '前平举',
+      magicName: '采撷晨光',
+      magicIcon: '☀️',
+      magicSubtitle: '向前平举托起温暖朝阳，为生命古树洒下金色晨露',
+      resourceKey: 'dew',
+      resourceName: '晨曦甘露',
+      resourceIcon: '💧',
+      rewardPerRep: 1,
+      bonusPerSet: 5,
+      sunlightPerSet: 10,
+      zoneId: 'ancient_tree',
+      zoneName: '生命古树',
+      themeColor: '#F59E0B',
+      voiceKeywords: ['前平举', '肩关节前屈', '肩前屈', '采撷晨光', '托举太阳', '前抬臂'],
+    },
+  },
+  {
+    id: 'overhead_reach',
+    bodyPart: 'shoulder',
+    bodyPartLabel: '肩部灵动',
+    name: '双臂上举托天（高举伸展）',
+    desc: '正面站立或坐姿，手臂经身侧高举过头伸展肩背，提升肩关节高举活动度',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左手', right: '右手' },
+    main: { type: 'axis', from: 'SHOULDER', to: 'WRIST' },
+    dir: 'up',
+    startRange: [0, 35],
+    endRange: [132, 178],
+    restoreRange: [0, 42],
+    holdMs: 1000,
+    overLimit: null,
+    constraints: [
+      { type: 'joint', points: ['SHOULDER', 'ELBOW', 'WRIST'], min: 130, prompt: '手臂向上伸展，像彩虹一样舒展开' },
+    ],
+    prompts: {
+      ready: '请正面站好或坐好，双臂自然垂放，准备编织彩虹',
+      start: '将手臂缓缓高举过头，在天空架起七彩长虹',
+      tooLow: '手再举高一点，摸到云端就能点亮彩虹',
+      repDone: '编织彩虹成功',
+    },
+    needPoints: ['SHOULDER', 'WRIST'],
+    partName: '手臂',
+    repsPerSet: 8,
+    poseStart: P({ 3: [0.40, 0.33], 4: [0.39, 0.46], 6: [0.60, 0.33], 7: [0.61, 0.46] }),
+    poseEnd: P({ 3: [0.39, 0.10], 4: [0.42, 0.02], 6: [0.61, 0.10], 7: [0.58, 0.02] }),
+    forestMeta: {
+      shortActionName: '上举托天',
+      magicName: '编织彩虹',
+      magicIcon: '🌈',
+      magicSubtitle: '高举双臂划出七彩光弧，让彩虹横跨治愈森林天空',
+      resourceKey: 'dew',
+      resourceName: '晨曦甘露',
+      resourceIcon: '💧',
+      rewardPerRep: 1,
+      bonusPerSet: 6,
+      sunlightPerSet: 12,
+      zoneId: 'ancient_tree',
+      zoneName: '生命古树',
+      themeColor: '#EC4899',
+      voiceKeywords: ['上举托天', '双臂上举', '高举伸展', '举手', '编织彩虹', '彩虹'],
+    },
+  },
+  {
+    id: 'overhead_triceps',
+    bodyPart: 'arm',
+    bodyPartLabel: '肘臂力量',
+    name: '屈肘推举（臂屈伸训练）',
+    desc: '先将手收至肩旁屈肘，再匀速向上推举伸直手臂，锻炼上肢推举与肘关节控制',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左手', right: '右手' },
+    main: { type: 'joint', a: 'SHOULDER', v: 'ELBOW', b: 'WRIST' },
+    dir: 'up',
+    startRange: [40, 98],
+    endRange: [142, 180],
+    restoreRange: [40, 105],
+    holdMs: 900,
+    overLimit: null,
+    constraints: [
+      { type: 'speed', maxDegPerSec: 85, prompt: '推举慢一点，让森林微风匀速吹动风车' },
+    ],
+    prompts: {
+      ready: '请先屈肘将双手置于肩旁，准备唤醒林风',
+      start: '向上匀速推举伸直手臂，驱动森林风车旋转',
+      tooLow: '手肘再伸直一点，风车马上转起来啦',
+      repDone: '唤醒林风成功',
+    },
+    needPoints: ['SHOULDER', 'ELBOW', 'WRIST'],
+    partName: '手臂',
+    repsPerSet: 10,
+    poseStart: P({ 3: [0.33, 0.24], 4: [0.38, 0.15], 6: [0.67, 0.24], 7: [0.62, 0.15] }),
+    poseEnd: P({ 3: [0.38, 0.11], 4: [0.40, 0.02], 6: [0.62, 0.11], 7: [0.60, 0.02] }),
+    forestMeta: {
+      shortActionName: '屈肘推举',
+      magicName: '唤醒林风',
+      magicIcon: '🌬️',
+      magicSubtitle: '向上推举驱散薄雾，让清风吹转山谷水车与风车',
+      resourceKey: 'spring',
+      resourceName: '森林清泉',
+      resourceIcon: '🌊',
+      rewardPerRep: 1,
+      bonusPerSet: 5,
+      sunlightPerSet: 10,
+      zoneId: 'water_mill',
+      zoneName: '清泉水车',
+      themeColor: '#06B6D4',
+      voiceKeywords: ['屈肘推举', '臂屈伸', '推举', '唤醒林风', '风车'],
+    },
+  },
+  {
+    id: 'trunk_side_bend',
+    bodyPart: 'core',
+    bodyPartLabel: '躯干平衡',
+    name: '站姿体侧屈（腰背伸展）',
+    desc: '正面站立或坐姿，保持骨盆稳定，上身缓慢向一侧弯曲伸展腰背后再回正',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左侧', right: '右侧' },
+    main: { type: 'axis', from: 'SHOULDER', to: 'HIP' },
+    dir: 'up',
+    startRange: [0, 12],
+    endRange: [18, 46],
+    restoreRange: [0, 13],
+    holdMs: 1000,
+    overLimit: { max: 52, prompt: '侧弯幅度适中即可，注意腰部舒适' },
+    constraints: [
+      { type: 'speed', maxDegPerSec: 45, prompt: '慢慢侧屈，像竹子随微风轻柔摇曳' },
+    ],
+    prompts: {
+      ready: '请正面站直或坐直，准备随风摇竹伸展腰背',
+      start: '缓慢向一侧弯腰，让森林翠竹接住露珠',
+      tooLow: '上身再稍微侧倾一点点，感受侧腰舒展',
+      repDone: '翠竹凝露成功',
+    },
+    needPoints: ['SHOULDER', 'HIP'],
+    partName: '躯干',
+    repsPerSet: 8,
+    poseStart: P({}),
+    poseEnd: P({
+      0: [0.62, 0.13], 1: [0.59, 0.21],
+      2: [0.52, 0.21], 3: [0.47, 0.34], 4: [0.44, 0.45],
+      5: [0.66, 0.25], 6: [0.68, 0.39], 7: [0.69, 0.52],
+    }),
+    forestMeta: {
+      shortActionName: '体侧屈',
+      magicName: '随风摇竹',
+      magicIcon: '🎋',
+      magicSubtitle: '温和侧屈舒展腰背核心，培育修长坚韧的森林灵竹',
+      resourceKey: 'wood',
+      resourceName: '千年灵木',
+      resourceIcon: '🪵',
+      rewardPerRep: 1,
+      bonusPerSet: 6,
+      sunlightPerSet: 12,
+      zoneId: 'tree_house',
+      zoneName: '精灵树屋',
+      themeColor: '#10B981',
+      voiceKeywords: ['体侧屈', '侧弯', '腰背伸展', '弯腰', '随风摇竹', '竹子'],
+    },
+  },
+  {
+    id: 'mini_squat',
+    bodyPart: 'core',
+    bodyPartLabel: '躯干平衡',
+    name: '安全微蹲起（浅蹲训练）',
+    desc: '侧身站立，双脚与肩同宽，屈膝微蹲至舒适深度后缓缓站起，增强下肢与核心稳定',
+    facing: 'side',
+    side: 'auto',
+    sideName: { left: '左侧', right: '右侧' },
+    main: { type: 'joint', a: 'HIP', v: 'KNEE', b: 'ANKLE' },
+    dir: 'down',
+    startRange: [152, 180],
+    endRange: [102, 142],
+    restoreRange: [152, 180],
+    holdMs: 800,
+    overLimit: { min: 88, prompt: '浅蹲即可，不要蹲太深保护膝盖哦' },
+    constraints: [
+      { type: 'speed', maxDegPerSec: 65, prompt: '慢慢蹲下缓缓起立，稳稳采摘林间灵菇' },
+    ],
+    prompts: {
+      ready: '请侧身站立在画面中，准备浅蹲采摘灵菇',
+      start: '缓缓屈膝微蹲，唤醒草地上的发光灵菇',
+      tooLow: '膝盖再稍微弯一点，灵菇就要冒出来啦',
+      repDone: '采摘灵菇成功',
+    },
+    needPoints: ['HIP', 'KNEE', 'ANKLE'],
+    partName: '腿部',
+    repsPerSet: 8,
+    poseStart: P({
+      0: [0.50, 0.08], 1: [0.50, 0.16],
+      2: [0.49, 0.19], 3: [0.49, 0.33], 4: [0.49, 0.46],
+      5: [0.51, 0.19], 6: [0.51, 0.33], 7: [0.51, 0.46],
+      8: [0.49, 0.52], 9: [0.49, 0.72], 10: [0.49, 0.91],
+      11: [0.51, 0.52], 12: [0.51, 0.72], 13: [0.51, 0.91],
+    }),
+    poseEnd: P({
+      0: [0.52, 0.20], 1: [0.50, 0.28],
+      2: [0.49, 0.30], 3: [0.58, 0.36], 4: [0.68, 0.36],
+      5: [0.51, 0.30], 6: [0.60, 0.36], 7: [0.70, 0.36],
+      8: [0.42, 0.62], 9: [0.56, 0.74], 10: [0.49, 0.91],
+      11: [0.44, 0.62], 12: [0.58, 0.74], 13: [0.51, 0.91],
+    }),
+    forestMeta: {
+      shortActionName: '安全微蹲',
+      magicName: '采摘灵菇',
+      magicIcon: '🍄',
+      magicSubtitle: '稳健浅蹲唤醒林间发光灵菇，为精灵树屋储备肥沃土壤',
+      resourceKey: 'soil',
+      resourceName: '生机沃土',
+      resourceIcon: '🪨',
+      rewardPerRep: 1,
+      bonusPerSet: 6,
+      sunlightPerSet: 12,
+      zoneId: 'tree_house',
+      zoneName: '精灵树屋',
+      themeColor: '#F97316',
+      voiceKeywords: ['微蹲', '浅蹲', '深蹲', '蹲起', '采摘灵菇', '蘑菇'],
+    },
+  },
+  {
+    id: 'hip_abduction',
+    bodyPart: 'leg',
+    bodyPartLabel: '下肢稳健',
+    name: '站姿侧抬腿（髋关节外展）',
+    desc: '正面站立可轻扶椅背，将一条腿伸直向身体外侧抬起再缓缓收回，增强髋外展与平衡',
+    facing: 'front',
+    side: 'auto',
+    sideName: { left: '左腿', right: '右腿' },
+    main: { type: 'axis', from: 'HIP', to: 'KNEE' },
+    dir: 'up',
+    startRange: [0, 14],
+    endRange: [24, 58],
+    restoreRange: [0, 18],
+    holdMs: 900,
+    overLimit: { max: 66, prompt: '侧抬腿幅度适中，保持上身挺直哦' },
+    constraints: [
+      { type: 'joint', points: ['HIP', 'KNEE', 'ANKLE'], min: 145, prompt: '膝盖伸直向侧方抬起，让蓝蝶展翅' },
+    ],
+    prompts: {
+      ready: '请正面站稳（可轻扶椅背），准备轻盈蝶步',
+      start: '将一条腿伸直向侧方缓缓抬起，惊起林间蓝蝶',
+      tooLow: '腿再向外侧抬开一点点，蝴蝶马上起飞啦',
+      repDone: '轻盈蝶步成功',
+    },
+    needPoints: ['HIP', 'KNEE', 'ANKLE'],
+    partName: '腿部',
+    repsPerSet: 8,
+    poseStart: P({}),
+    poseEnd: P({
+      11: [0.54, 0.52], 12: [0.68, 0.67], 13: [0.80, 0.80],
+    }),
+    forestMeta: {
+      shortActionName: '侧抬腿',
+      magicName: '轻盈蝶步',
+      magicIcon: '🦋',
+      magicSubtitle: '侧方抬腿锻炼髋部平衡，引来荧光蓝蝶在松林翩翩起舞',
+      resourceKey: 'soil',
+      resourceName: '生机沃土',
+      resourceIcon: '🪨',
+      rewardPerRep: 1,
+      bonusPerSet: 6,
+      sunlightPerSet: 12,
+      zoneId: 'pine_grove',
+      zoneName: '松果林地',
+      themeColor: '#6366F1',
+      voiceKeywords: ['侧抬腿', '髋关节外展', '髋外展', '轻盈蝶步', '蝴蝶'],
+    },
+  },
+];
+
+function getActionById(id) {
+  for (let i = 0; i < ACTIONS.length; i++) {
+    if (ACTIONS[i].id === id) return ACTIONS[i];
+  }
+  return ACTIONS[0] || null;
+}
+
+export { ACTIONS, BODY_PARTS, EDGES, getActionById };
