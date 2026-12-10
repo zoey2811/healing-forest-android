@@ -197,11 +197,35 @@ export function loadForestState(userId = 'P1001') {
   return st;
 }
 
-export function saveForestState(userId, st) {
+let cloudSaveHook = null;
+
+export function setForestCloudSaveHook(fn) {
+  cloudSaveHook = typeof fn === 'function' ? fn : null;
+}
+
+export function applyCloudForestState(userId, cloudState) {
+  if (!userId || !cloudState || typeof cloudState !== 'object') return;
+  const local = loadForestState(userId);
+  const merged = {
+    ...local,
+    ...cloudState,
+    resources: { ...(local.resources || {}), ...(cloudState.resources || {}) },
+    zones: { ...(local.zones || {}), ...(cloudState.zones || {}) },
+  };
+  const key = STORAGE_PREFIX + String(userId).toUpperCase();
+  try {
+    localStorage.setItem(key, JSON.stringify(merged));
+  } catch {}
+}
+
+export function saveForestState(userId, st, skipCloud = false) {
   const key = STORAGE_PREFIX + String(userId || 'P1001').toUpperCase();
   try {
     localStorage.setItem(key, JSON.stringify(st));
   } catch {}
+  if (!skipCloud && cloudSaveHook && userId) {
+    cloudSaveHook(String(userId).toUpperCase(), st);
+  }
 }
 
 export function getZoneThumb(zoneId, level) {

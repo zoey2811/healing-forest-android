@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   getFriendsOverview,
-  addFriendById,
+  addFriendByIdAsync,
   getMessages,
-  sendMessage,
+  getMessagesAsync,
+  sendMessageAsync,
   getOrStartPact,
   checkInPact,
-  waterFriendForest,
+  waterFriendForestAsync,
   getUserById,
 } from '../core/account-service.js';
 import { getForestViewModel } from '../core/forest-state.js';
@@ -18,8 +19,8 @@ export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
   const [, setTick] = useState(0);
   const { therapist, friends } = getFriendsOverview(user.id);
 
-  const handleAdd = () => {
-    const r = addFriendById(user.id, targetId);
+  const handleAdd = async () => {
+    const r = await addFriendByIdAsync(user.id, targetId);
     showToast(r.msg);
     if (r.ok) {
       setTargetId('');
@@ -113,6 +114,26 @@ export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
   const [rxAngle, setRxAngle] = useState(85);
   const [, setTick] = useState(0);
 
+  const [messages, setMessages] = useState(() => (peer ? getMessages(user.id, peer.id) : []));
+  const isPeerPatient = peer && peer.role === 'patient' && user.role === 'patient';
+  const pact = isPeerPatient ? getOrStartPact(user.id, peer.id, false) : null;
+
+  useEffect(() => {
+    if (!peer) return;
+    let alive = true;
+    const poll = () => {
+      getMessagesAsync(user.id, peer.id).then((list) => {
+        if (alive && Array.isArray(list)) setMessages(list);
+      });
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [user.id, peer && peer.id]);
+
   if (!peer) {
     return (
       <div className="page-pad">
@@ -122,31 +143,29 @@ export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
     );
   }
 
-  const messages = getMessages(user.id, peer.id);
-  const isPeerPatient = peer.role === 'patient' && user.role === 'patient';
-  const pact = isPeerPatient ? getOrStartPact(user.id, peer.id, false) : null;
-
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!text.trim()) return;
-    sendMessage({ fromUser: user, toId: peer.id, type: 'text', text: text.trim() });
+    await sendMessageAsync({ fromUser: user, toId: peer.id, type: 'text', text: text.trim() });
     setText('');
-    setTick((t) => t + 1);
+    const list = await getMessagesAsync(user.id, peer.id);
+    setMessages(list);
   };
 
-  const handlePetCheer = () => {
-    sendMessage({
+  const handlePetCheer = async () => {
+    await sendMessageAsync({
       fromUser: user,
       toId: peer.id,
       type: 'pet_cheer',
       text: '🐿️ 我派【松果小松鼠】来给你打气加油啦，今天一起完成康复目标！',
     });
     playEffectWav('pet_chirp');
-    setTick((t) => t + 1);
+    const list = await getMessagesAsync(user.id, peer.id);
+    setMessages(list);
   };
 
-  const handleSendRx = () => {
+  const handleSendRx = async () => {
     const act = ACTIONS.find((a) => a.id === rxAction) || ACTIONS[0];
-    sendMessage({
+    await sendMessageAsync({
       fromUser: user,
       toId: peer.id,
       type: 'rx_action',
@@ -155,7 +174,8 @@ export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
     });
     setRxOpen(false);
     showToast('已发送定制康复处方卡片');
-    setTick((t) => t + 1);
+    const list = await getMessagesAsync(user.id, peer.id);
+    setMessages(list);
   };
 
   const handlePactCheckIn = () => {
@@ -281,8 +301,8 @@ export function VisitForestPage({ user, friendId, onNavigate, onBack, onRefresh,
   }
   const vm = getForestViewModel(friend.id);
 
-  const handleWater = () => {
-    const r = waterFriendForest(user.id, friend.id);
+  const handleWater = async () => {
+    const r = await waterFriendForestAsync(user.id, friend.id);
     if (r.ok) {
       playEffectWav('pet_chirp');
       onRefresh();

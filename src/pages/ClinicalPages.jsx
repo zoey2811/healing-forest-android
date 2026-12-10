@@ -4,15 +4,16 @@ import {
   getPatientRecords,
   getTherapistPatients,
   getTherapistAlerts,
-  bindPatient,
-  publishTask,
-  updateProfile,
+  bindPatientAsync,
+  publishTaskAsync,
+  updateProfileAsync,
   sendEmailCodeAsync,
-  bindEmailWithCode,
-  changePasswordWithCode,
-  deleteAccount,
+  bindEmailWithCodeAsync,
+  changePasswordWithCodeAsync,
+  deleteAccountAsync,
   getCloudEndpoint,
   setCloudEndpoint,
+  isCloudOnline,
   isImageAvatar,
   maskEmail,
 } from '../core/account-service.js';
@@ -134,8 +135,8 @@ export function TherapistPage({ user, onNavigate, onLogout, showToast }) {
   const alerts = getTherapistAlerts(user.id);
   const activePid = selectedPid || (patients[0] && patients[0].id) || '';
 
-  const handleBind = () => {
-    const r = bindPatient(user.id, bindId);
+  const handleBind = async () => {
+    const r = await bindPatientAsync(user.id, bindId);
     showToast(r.msg);
     if (r.ok) {
       setBindId('');
@@ -143,9 +144,9 @@ export function TherapistPage({ user, onNavigate, onLogout, showToast }) {
     }
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
     if (!activePid) return showToast('请先绑定并选择患者');
-    const r = publishTask({
+    const r = await publishTaskAsync({
       therapistId: user.id,
       patientId: activePid,
       actionId: taskAction,
@@ -154,7 +155,7 @@ export function TherapistPage({ user, onNavigate, onLogout, showToast }) {
     });
     if (r.ok) {
       setTaskNote('');
-      showToast('处方任务已下发至患者端');
+      showToast('处方任务已同步下发至患者端');
     }
   };
 
@@ -342,19 +343,19 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
 
   const vm = user.role === 'patient' ? getForestViewModel(user.id) : null;
 
-  const handleSaveName = () => {
-    const r = updateProfile(user.id, { name });
+  const handleSaveName = async () => {
+    const r = await updateProfileAsync(user.id, { name });
     if (r.ok) {
       onUserUpdated(r.user);
-      showToast('昵称已更新');
+      showToast('昵称已同步更新');
     }
   };
 
-  const handleAvatar = (av) => {
-    const r = updateProfile(user.id, { avatar: av });
+  const handleAvatar = async (av) => {
+    const r = await updateProfileAsync(user.id, { avatar: av });
     if (r.ok) {
       onUserUpdated(r.user);
-      showToast('头像已更新');
+      showToast('头像已同步更新');
     }
   };
 
@@ -390,8 +391,8 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
     }
   };
 
-  const handleBindEmail = () => {
-    const r = bindEmailWithCode(user.id, email, emailCode);
+  const handleBindEmail = async () => {
+    const r = await bindEmailWithCodeAsync(user.id, email, emailCode);
     showToast(r.msg);
     if (!r.ok) return;
     onUserUpdated(r.user);
@@ -410,9 +411,9 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
     }
   };
 
-  const handleChangePwd = () => {
+  const handleChangePwd = async () => {
     if (newPwd !== confirmPwd) return showToast('两次输入的新密码不一致');
-    const r = changePasswordWithCode(user.id, oldPwd, pwdCode, newPwd);
+    const r = await changePasswordWithCodeAsync(user.id, oldPwd, pwdCode, newPwd);
     showToast(r.msg);
     if (r.ok) {
       setOldPwd('');
@@ -425,12 +426,12 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
 
   const handleSaveCloud = () => {
     setCloudEndpoint(cloudUrl);
-    showToast(cloudUrl.trim() ? '已保存云端 HTTP 网关地址（后续自动同步）' : '已切换为纯离线独立模式');
+    showToast(cloudUrl.trim() ? '已保存云端联机地址' : '已切换为纯离线模式');
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!window.confirm(`确认彻底注销账号 ${user.id}？此操作不可恢复！`)) return;
-    const r = deleteAccount(user.id, delPwd);
+    const r = await deleteAccountAsync(user.id, delPwd);
     showToast(r.msg);
     if (r.ok) onLogout();
   };

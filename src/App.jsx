@@ -1,5 +1,5 @@
-import React, { Component, useState } from 'react';
-import { getCurrentUser, logout } from './core/account-service.js';
+import React, { Component, useEffect, useState } from 'react';
+import { getCurrentUser, logout, refreshSnapshotAsync } from './core/account-service.js';
 import LoginPage from './pages/LoginPage.jsx';
 import ForestHomePage from './pages/ForestHomePage.jsx';
 import ZoneScenePage from './pages/ZoneScenePage.jsx';
@@ -105,6 +105,26 @@ export default function App() {
   };
 
   const triggerRefresh = () => setRefreshKey((k) => k + 1);
+
+  // 登录态下自动向 CloudBase 拉取最新云端快照（与小程序实时互通）
+  useEffect(() => {
+    if (!user || !user.id) return;
+    let alive = true;
+    const sync = () => {
+      refreshSnapshotAsync(user.id).then((snap) => {
+        if (alive && snap && snap.ok && snap.user) {
+          setUser(snap.user);
+          setRefreshKey((k) => k + 1);
+        }
+      });
+    };
+    sync();
+    const timer = setInterval(sync, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [user && user.id, route.name]);
 
   const showBottomTab =
     user &&

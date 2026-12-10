@@ -3,11 +3,20 @@
  * 架构预留 CloudBase HTTP 网关地址（setCloudEndpoint），后续一键填写即可与微信小程序实时同步。
  */
 import { ACTIONS } from './actions-config.js';
-import { getTodayStr, grantBonusResources } from './forest-state.js';
+import {
+  getTodayStr,
+  grantBonusResources,
+  applyCloudForestState,
+  setForestCloudSaveHook,
+} from './forest-state.js';
 
 const DB_KEY = 'hf_android_db_v1';
 const SESSION_KEY = 'hf_android_session_v1';
 const CLOUD_URL_KEY = 'hf_android_cloud_http_url_v1';
+export const DEFAULT_CLOUD_HTTP_URL =
+  'https://cloud1-d6gs0oljbb6143bef-1532928382.ap-shanghai.app.tcloudbase.com/rehabCloud';
+
+let cloudOnlineFlag = false;
 
 export const ACTION_NAMES = ACTIONS.reduce((acc, a) => {
   acc[a.id] = a.name;
@@ -16,9 +25,11 @@ export const ACTION_NAMES = ACTIONS.reduce((acc, a) => {
 
 export function getCloudEndpoint() {
   try {
-    return localStorage.getItem(CLOUD_URL_KEY) || '';
+    const saved = localStorage.getItem(CLOUD_URL_KEY);
+    if (saved === null) return DEFAULT_CLOUD_HTTP_URL;
+    return saved;
   } catch {
-    return '';
+    return DEFAULT_CLOUD_HTTP_URL;
   }
 }
 
@@ -28,21 +39,41 @@ export function setCloudEndpoint(url) {
   } catch {}
 }
 
+export function isCloudOnline() {
+  return cloudOnlineFlag;
+}
+
 export async function callCloudOptional(action, payload) {
   const url = getCloudEndpoint();
-  if (!url) return null;
+  if (!url) {
+    cloudOnlineFlag = false;
+    return null;
+  }
   try {
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, ...(payload || {}) }),
     });
-    if (!resp.ok) return null;
-    return await resp.json();
+    if (!resp.ok) {
+      cloudOnlineFlag = false;
+      return null;
+    }
+    const data = await resp.json();
+    if (data && typeof data === 'object') {
+      cloudOnlineFlag = true;
+      return data;
+    }
+    return null;
   } catch {
+    cloudOnlineFlag = false;
     return null;
   }
 }
+
+setForestCloudSaveHook((uid, st) => {
+  callCloudOptional('saveForest', { userId: uid, state: st });
+});
 
 export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim().toLowerCase());
@@ -827,4 +858,243 @@ export function resetPasswordByEmail(email, code, newPwd) {
     role: target.role,
     msg: `密码重置成功！已为您找回专属 ID：${target.id}`,
   };
+}
+
+/** ====== 云端联机优先异步接口（与微信小程序 rehabCloud 实时互通，断网自动回退本地） ====== */
+
+function mergeCloudUser(u) {
+  if (!u || !u.id) return null;
+  const db = loadDB();
+  const prev = db.users[u.id] || {};
+  const merged = {
+    ...prev,
+    ...u,
+    email: u.email || (u.hasEmail ? (u.maskedEmail || prev.email || '已绑定') : prev.email || ''),
+  };
+  db.users[u.id] = merged;
+  saveDB(db);
+  return merged;
+}
+
+export async function pingCloudAsync() {
+  const res = await callCloudOptional('ping', {});
+  return !!(res && res.ok);
+}
+
+export async function loginWithIdOrEmailAsync({ role, method, accountId, email, password }) {
+  const payload = {
+    role,
+    password: String(password || '').trim(),
+  };
+  if (method === 'email') payload.loginEmail = String(email || '').trim().toLowerCase();
+  else payload.accountId = String(accountId || '').trim().toUpperCase();
+
+  const cloudRes = await callCloudOptional('loginOrRegister', payload);
+  if (cloudRes) {
+    if (!cloudRes.ok) return cloudRes;
+    const u = mergeCloudUser(cloudRes.user);
+    setCurrentUser(u.id);
+    if (cloudRes.forestState) applyCloudForestState(u.id, cloudRes.forestState);
+    return { ok: true, user: u, fromCloud: true };
+  }
+  return loginWithIdOrEmail({ role, method, accountId, email, password });
+}
+
+export async function registerAccountWithCodeAsync({ role, name, email, emailCode, password }) {
+  const cloudRes = await callCloudOptional('loginOrRegister', {
+    role,
+    name: String(name || '').trim(),
+    accountId: '',
+    email: String(email || '').trim().toLowerCase(),
+    emailCode: String(emailCode || '').trim(),
+    password: String(password || '').trim(),
+    requireEmailVerify: true,
+  });
+  if (cloudRes) {
+    if (!cloudRes.ok) return cloudRes;
+    const u = mergeCloudUser(cloudRes.user);
+    setCurrentUser(u.id);
+    return { ok: true, user: u, fromCloud: true };
+  }
+  return registerAccountWithCode({ role, name, email, emailCode, password });
+}
+
+export async function bindEmailWithCodeAsync(userId, email, emailCode) {
+  const cloudRes = await callCloudOptional('bindSecurityContact', {
+    userId,
+    email: String(email || '').trim().toLowerCase(),
+    emailCode: String(emailCode || '').trim(),
+  });
+  if (cloudRes) {
+    if (!cloudRes.ok) return cloudRes;
+    const u = mergeCloudUser(cloudRes.user);
+    return { ok: true, user: u, msg: cloudRes.msg || '安全邮箱已绑定（云端同步）' };
+  }
+  return bindEmailWithCode(userId, email, emailCode);
+}
+
+export async function changePasswordWithCodeAsync(userId, oldPwd, emailCode, newPwd) {
+  const cloudRes = await callCloudOptional('updatePassword', {
+    userId,
+    oldPassword: oldPwd,
+    emailCode,
+    newPassword: newPwd,
+  });
+  if (cloudRes) return cloudRes;
+  return changePasswordWithCode(userId, oldPwd, emailCode, newPwd);
+}
+
+export async function resetPasswordByEmailAsync(email, code, newPwd) {
+  const cloudRes = await callCloudOptional('resetPasswordByEmail', {
+    email: String(email || '').trim().toLowerCase(),
+    code: String(code || '').trim(),
+    newPassword: String(newPwd || '').trim(),
+  });
+  if (cloudRes) return cloudRes;
+  return resetPasswordByEmail(email, code, newPwd);
+}
+
+export async function deleteAccountAsync(userId, pwd) {
+  const cloudRes = await callCloudOptional('deleteAccount', { userId, password: pwd });
+  if (cloudRes) {
+    if (!cloudRes.ok) return cloudRes;
+    const db = loadDB();
+    delete db.users[userId];
+    saveDB(db);
+    logout();
+    return cloudRes;
+  }
+  return deleteAccount(userId, pwd);
+}
+
+export async function updateProfileAsync(userId, opts) {
+  const cloudRes = await callCloudOptional('updateProfile', { userId, ...(opts || {}) });
+  if (cloudRes && cloudRes.ok && cloudRes.user) {
+    const u = mergeCloudUser(cloudRes.user);
+    return { ok: true, user: u };
+  }
+  return updateProfile(userId, opts);
+}
+
+export async function refreshSnapshotAsync(userId) {
+  const uid = String(userId || '').toUpperCase();
+  if (!uid) return { ok: false };
+  const res = await callCloudOptional('getSnapshot', { userId: uid });
+  if (!res || !res.ok || !res.user) return { ok: false };
+
+  const db = loadDB();
+  db.users[res.user.id] = { ...(db.users[res.user.id] || {}), ...res.user };
+  if (Array.isArray(res.users)) {
+    res.users.forEach((u) => {
+      if (u && u.id) db.users[u.id] = { ...(db.users[u.id] || {}), ...u };
+    });
+  }
+  if (Array.isArray(res.tasks)) {
+    const map = {};
+    res.tasks.forEach((t) => { if (t && t.id) map[t.id] = t; });
+    (db.tasks || []).forEach((t) => { if (t && t.id && !map[t.id] && t.patientId !== uid) map[t.id] = t; });
+    db.tasks = Object.values(map).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  if (Array.isArray(res.records)) {
+    const rmap = {};
+    res.records.forEach((r) => { if (r && r.id) rmap[r.id] = r; });
+    (db.records || []).forEach((r) => { if (r && r.id && !rmap[r.id]) rmap[r.id] = r; });
+    db.records = Object.values(rmap).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 200);
+  }
+  saveDB(db);
+  if (res.forestState) applyCloudForestState(res.user.id, res.forestState);
+  return { ok: true, user: db.users[res.user.id], fromCloud: true };
+}
+
+export async function publishTaskAsync(opts) {
+  const local = publishTask(opts);
+  if (local.ok && local.task) {
+    await callCloudOptional('publishTask', { task: local.task });
+  }
+  return local;
+}
+
+export async function bindPatientAsync(therapistId, rawPatientId) {
+  const pid = String(rawPatientId || '').trim().toUpperCase();
+  const cloudRes = await callCloudOptional('sendBindRequest', { therapistId, patientId: pid });
+  if (cloudRes) return cloudRes;
+  return bindPatient(therapistId, rawPatientId);
+}
+
+export async function addFriendByIdAsync(myId, targetId) {
+  const tid = String(targetId || '').trim().toUpperCase();
+  if (tid.startsWith('T')) {
+    const cloudRes = await callCloudOptional('bindRelation', { patientId: myId, therapistId: tid });
+    if (cloudRes) {
+      if (cloudRes.patient) mergeCloudUser(cloudRes.patient);
+      if (cloudRes.therapist) mergeCloudUser(cloudRes.therapist);
+      return cloudRes;
+    }
+  } else {
+    const cloudRes = await callCloudOptional('sendFriendRequest', { fromId: myId, toId: tid });
+    if (cloudRes) return cloudRes;
+  }
+  return addFriendById(myId, targetId);
+}
+
+export async function getMessagesAsync(myId, peerId) {
+  const cloudRes = await callCloudOptional('getMessages', { userId: myId, peerId });
+  if (cloudRes && cloudRes.ok && Array.isArray(cloudRes.messages)) {
+    return cloudRes.messages;
+  }
+  return getMessages(myId, peerId);
+}
+
+export async function sendMessageAsync({ fromUser, toId, type = 'text', text, payload }) {
+  const cloudRes = await callCloudOptional('sendMessage', {
+    fromId: fromUser.id,
+    fromName: fromUser.name,
+    fromAvatar: fromUser.avatar || '🌿',
+    fromRole: fromUser.role,
+    toId,
+    type,
+    text,
+    payload: payload || {},
+  });
+  const localMsg = sendMessage({ fromUser, toId, type, text, payload });
+  return (cloudRes && cloudRes.ok && cloudRes.message) ? cloudRes.message : localMsg;
+}
+
+export async function waterFriendForestAsync(myId, friendId) {
+  const me = getUserById(myId);
+  const cloudRes = await callCloudOptional('waterFriendForest', {
+    fromId: myId,
+    fromName: (me && me.name) || myId,
+    fromAvatar: (me && me.avatar) || '🌿',
+    targetId: friendId,
+  });
+  if (cloudRes) {
+    if (cloudRes.ok) grantBonusResources(myId, { sunlight: cloudRes.selfSunlight || 3 });
+    return cloudRes;
+  }
+  return waterFriendForest(myId, friendId);
+}
+
+export async function pkJoinOrCreateAsync({ user, actionId, targetReps }) {
+  const res = await callCloudOptional('pkJoinOrCreate', {
+    userId: user.id,
+    name: user.name,
+    avatar: user.avatar || '🌿',
+    actionId,
+    targetReps,
+  });
+  return res || { ok: false, offline: true };
+}
+
+export async function pkGetRoomAsync(roomId) {
+  return (await callCloudOptional('pkGetRoom', { roomId })) || { ok: false };
+}
+
+export async function pkUpdateProgressAsync({ roomId, roleInRoom, reps, accuracy, done, timeSec }) {
+  return (await callCloudOptional('pkUpdateProgress', { roomId, roleInRoom, reps, accuracy, done, timeSec })) || { ok: false };
+}
+
+export async function pkCancelWaitingAsync(roomId) {
+  if (!roomId) return { ok: true };
+  return (await callCloudOptional('pkCancelWaiting', { roomId })) || { ok: true };
 }

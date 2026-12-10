@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  loginWithIdOrEmail,
+  loginWithIdOrEmailAsync,
   sendEmailCodeAsync,
-  registerAccountWithCode,
-  resetPasswordByEmail,
+  registerAccountWithCodeAsync,
+  resetPasswordByEmailAsync,
 } from '../core/account-service.js';
 
 export default function LoginPage({ onLoginSuccess, showToast }) {
@@ -50,10 +50,11 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
     }, 1000);
   };
 
-  const handleLogin = () => {
-    const res = loginWithIdOrEmail({ role, method, accountId, email: loginEmail, password });
+  const handleLogin = async () => {
+    showToast('正在连接云端登录...');
+    const res = await loginWithIdOrEmailAsync({ role, method, accountId, email: loginEmail, password });
     if (!res.ok) return showToast(res.msg);
-    showToast(`欢迎回来：${res.user.id}`);
+    showToast(`欢迎回来：${res.user.id}${res.fromCloud ? '（云端已同步）' : ''}`);
     onLoginSuccess(res.user);
   };
 
@@ -64,12 +65,14 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
     if (res.ok) {
       startTimer('reg', setRegCooldown);
       if (res.offlineCode) setRegHintCode(res.offlineCode);
+      else setRegHintCode('');
     }
   };
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     if (password !== confirmPwd) return showToast('两次输入的密码不一致');
-    const res = registerAccountWithCode({
+    showToast('正在验证邮箱并创建账号...');
+    const res = await registerAccountWithCodeAsync({
       role,
       name,
       email: regEmail,
@@ -88,12 +91,13 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
     if (res.ok) {
       startTimer('rec', setRecCooldown);
       if (res.offlineCode) setRecHintCode(res.offlineCode);
+      else setRecHintCode('');
     }
   };
 
-  const handleRecover = () => {
+  const handleRecover = async () => {
     if (recNewPwd !== recConfirmPwd) return showToast('两次输入的新密码不一致');
-    const res = resetPasswordByEmail(recEmail, recCode, recNewPwd);
+    const res = await resetPasswordByEmailAsync(recEmail, recCode, recNewPwd);
     if (!res.ok) return showToast(res.msg);
     showToast(res.msg);
     setRole(res.role || role);
@@ -103,8 +107,8 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
     setPassword('');
   };
 
-  const handleQuickDemo = (demoRole) => {
-    const res = loginWithIdOrEmail({
+  const handleQuickDemo = async (demoRole) => {
+    const res = await loginWithIdOrEmailAsync({
       role: demoRole,
       method: 'id',
       accountId: demoRole === 'therapist' ? 'T2001' : 'P1001',

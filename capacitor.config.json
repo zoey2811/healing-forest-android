@@ -2,6 +2,11 @@
   "appId": "com.healingforest.rehab",
   "appName": "治愈森林",
   "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
   "android": {
     "allowMixedContent": true,
     "captureInput": true,
