@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ACTIONS } from '../core/actions-config.js';
 import * as pose from '../core/pose.js';
-import { getPoseLandmarker } from '../core/mediapipe-engine.js';
+import { getMoveNetDetector, openCompatibleCamera } from '../core/movenet-engine.js';
 import { grantBonusResources } from '../core/forest-state.js';
 import { playTrainCue, playEffectWav, vibrateLight } from '../core/audio-service.js';
 
@@ -58,33 +58,28 @@ export default function PkPage({ user, onGoHome, onRefresh, showToast }) {
   useEffect(() => {
     if (phase !== 'playing') return;
     let stream = null;
-    let landmarker = null;
+    let detector = null;
     let raf = 0;
     let alive = true;
     let camOk = false;
 
     (async () => {
       try {
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
-            audio: false,
-          });
-          if (!alive) return;
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            await videoRef.current.play();
-            camOk = true;
-            setCamHint('离线 AI 骨骼识别运行中（互不见画面保护隐私）');
-          }
-          try {
-            landmarker = await getPoseLandmarker();
-          } catch {
-            if (alive) setCamHint('模型未就绪，可点下方「完成 1 次」体验对战');
-          }
+        stream = await openCompatibleCamera();
+        if (!alive) return;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+          camOk = true;
+          setCamHint('MoveNet 17 点离线骨骼识别运行中（互不见画面保护隐私）');
+        }
+        try {
+          detector = await getMoveNetDetector();
+        } catch {
+          if (alive) setCamHint('模型未就绪，可点下方「✨ 试玩 +1 次」体验对战');
         }
       } catch {
-        if (alive) setCamHint('未开相机权限，可点下方「完成 1 次」体验对战');
+        if (alive) setCamHint('未开相机权限，可点下方「✨ 试玩 +1 次」体验对战');
       }
     })();
 
@@ -104,43 +99,50 @@ export default function PkPage({ user, onGoHome, onRefresh, showToast }) {
         const ctx = cv.getContext('2d');
         ctx.clearRect(0, 0, cv.width, cv.height);
 
-        if (landmarker && v && v.readyState >= 2 && !p.inferring && now - p.lastInferTs >= 100) {
+        if (detector && v && v.readyState >= 2 && !p.inferring && now - p.lastInferTs >= 65) {
           p.inferring = true;
           p.lastInferTs = now;
-          try {
-            const res = landmarker.detectForVideo(v, performance.now());
-            const lm = res && res.landmarks && res.landmarks[0];
-            if (lm) {
-              const rawPts = pose.fromMediaPipeLandmarks(lm, v.videoWidth || 320, v.videoHeight || 240);
-              const pts = p.poseFilter.filter(rawPts, now);
-              p.lastPts = pts;
-              const opts = { aspect: (v.videoWidth || 320) / (v.videoHeight || 240), minScore: 0.35 };
-              const angL = pose.mainAngle(pts, cfg, 'left', opts);
-              const angR = pose.mainAngle(pts, cfg, 'right', opts);
-              if (angL != null && angR == null) p.side = 'left';
-              else if (angR != null && angL == null) p.side = 'right';
-              const raw = p.side === 'left' ? angL : angR;
-              if (raw != null) {
-                const ang = p.angleFilter.filter(pose.median3(p.angleBuf, raw), now);
-                setCurAngle(String(Math.round(ang)));
-                const inEnd = ang >= cfg.endRange[0] && ang <= cfg.endRange[1];
-                const rr = cfg.restoreRange || cfg.startRange;
-                const backHome = ang >= rr[0] - 8 && ang <= rr[1] + 8;
-                if (p.repPhase === 'returning' && backHome) {
-                  p.repPhase = 'moving';
-                } else if (p.repPhase === 'moving' && inEnd) {
-                  p.repPhase = 'hold';
-                  p.holdStart = now;
-                } else if (p.repPhase === 'hold') {
-                  if (!inEnd) p.repPhase = 'moving';
-                  else if (now - p.holdStart >= Math.min(800, cfg.holdMs)) {
-                    countOneRep();
+          detector.estimatePoses(v, { maxPoses: 1, flipHorizontal: false })
+            .then((poses) => {
+              if (!alive) return;
+              const kps = poses && poses[0] && poses[0].keypoints;
+              if (kps && kps.length >= 17) {
+                const ts = Date.now();
+                const vw = v.videoWidth || 320;
+                const vh = v.videoHeight || 240;
+                const rawPts = pose.fromMoveNetKeypoints(kps, vw, vh);
+                const pts = p.poseFilter.filter(rawPts, ts);
+                p.lastPts = pts;
+                const opts = { aspect: vw / vh, minScore: 0.35 };
+                const angL = pose.mainAngle(pts, cfg, 'left', opts);
+                const angR = pose.mainAngle(pts, cfg, 'right', opts);
+                if (angL != null && angR == null) p.side = 'left';
+                else if (angR != null && angL == null) p.side = 'right';
+                const raw = p.side === 'left' ? angL : angR;
+                if (raw != null) {
+                  const ang = p.angleFilter.filter(pose.median3(p.angleBuf, raw), ts);
+                  setCurAngle(String(Math.round(ang)));
+                  const inEnd = ang >= cfg.endRange[0] && ang <= cfg.endRange[1];
+                  const rr = cfg.restoreRange || cfg.startRange;
+                  const backHome = ang >= rr[0] - 8 && ang <= rr[1] + 8;
+                  if (p.repPhase === 'returning' && backHome) {
+                    p.repPhase = 'moving';
+                  } else if (p.repPhase === 'moving' && inEnd) {
+                    p.repPhase = 'hold';
+                    p.holdStart = ts;
+                  } else if (p.repPhase === 'hold') {
+                    if (!inEnd) p.repPhase = 'moving';
+                    else if (ts - p.holdStart >= Math.min(800, cfg.holdMs)) {
+                      countOneRep();
+                    }
                   }
                 }
               }
-            }
-          } catch {}
-          p.inferring = false;
+            })
+            .catch(() => {})
+            .finally(() => {
+              p.inferring = false;
+            });
         }
 
         if (p.lastPts) {

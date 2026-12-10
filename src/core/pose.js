@@ -51,6 +51,22 @@ export function getFrameAspect() {
   return activeAspect;
 }
 
+/** 将 MoveNet 17 个 COCO 关键点转换为规范 0~1 数组（与微信 VisionKit 点序 1:1 相同） */
+export function fromMoveNetKeypoints(keypoints, frameW, frameH) {
+  if (!keypoints || keypoints.length < 17) return null;
+  const w = frameW > 0 ? frameW : 320;
+  const h = frameH > 0 ? frameH : 240;
+  activeAspect = w / h;
+  return keypoints.slice(0, 17).map((kp) => {
+    if (!kp) return { x: 0, y: 0, score: 0 };
+    const x = Number(kp.x || 0) / w;
+    const y = Number(kp.y || 0) / h;
+    const s = typeof kp.score === 'number' ? kp.score : 0;
+    const outOfBounds = x <= 0.008 || x >= 0.992 || y <= 0.008 || y >= 0.985;
+    return { x, y, score: outOfBounds ? 0 : s };
+  });
+}
+
 /** 将 MediaPipe PoseLandmarker 33 点转换为规范 COCO 17 点 */
 export function fromMediaPipeLandmarks(landmarks, frameW, frameH) {
   if (!landmarks || landmarks.length < 29) return null;

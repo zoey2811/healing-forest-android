@@ -1,4 +1,4 @@
-import React, { Component, useEffect, useState } from 'react';
+import React, { Component, useEffect, useRef, useState } from 'react';
 import { getCurrentUser, logout, refreshSnapshotAsync } from './core/account-service.js';
 import LoginPage from './pages/LoginPage.jsx';
 import ForestHomePage from './pages/ForestHomePage.jsx';
@@ -105,6 +105,51 @@ export default function App() {
   };
 
   const triggerRefresh = () => setRefreshKey((k) => k + 1);
+  const lastBackTsRef = useRef(0);
+  const navStateRef = useRef({ user, route, history });
+  navStateRef.current = { user, route, history };
+
+  // 拦截安卓系统返回键 / 全面屏侧滑手势 / 电视遥控器返回键（子页面返回主页，主页连按两次退出）
+  useEffect(() => {
+    const onBack = () => {
+      const { user: curUser, route: curRoute, history: curHist } = navStateRef.current;
+      const homeName = curUser && curUser.role === 'therapist' ? 'therapist' : 'home';
+      const isAtRoot = !curUser || curRoute.name === 'login' || curRoute.name === homeName;
+
+      if (!isAtRoot) {
+        if (curHist.length > 0 && ['chat', 'visit-forest', 'zone-scene'].includes(curRoute.name)) {
+          goBack();
+        } else {
+          goHome();
+        }
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackTsRef.current < 2000) {
+        if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === 'function') {
+          window.AndroidBridge.exitApp();
+        }
+      } else {
+        lastBackTsRef.current = now;
+        showToast('再按一次返回键退出治愈森林');
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+        e.preventDefault();
+        onBack();
+      }
+    };
+
+    window.addEventListener('androidBackButton', onBack);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('androidBackButton', onBack);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   // 登录态下自动向 CloudBase 拉取最新云端快照（与小程序实时互通）
   useEffect(() => {

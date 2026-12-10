@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ACTIONS } from '../core/actions-config.js';
 import * as pose from '../core/pose.js';
 import { drawMagicEffect } from '../core/magic-fx.js';
-import { getPoseLandmarker } from '../core/mediapipe-engine.js';
+import { getMoveNetDetector, openCompatibleCamera } from '../core/movenet-engine.js';
 import { recordTrainingSession } from '../core/forest-state.js';
 import { uploadRehabRecord, updateRecordPain, sendMessage } from '../core/account-service.js';
 import {
@@ -258,39 +258,32 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
     return Math.max(0, Math.min(1, (s.curAngleVal - startMid) / (endMid - startMid)));
   };
 
-  // 低内存 320x240 摄像头 + 10 FPS 节流 CPU MediaPipe 主循环（彻底防安卓闪退）
+  // 低内存 320x240 摄像头（兼容手机前置 & 电视 USB 摄像头）+ 15 FPS 节流 MoveNet 17 点离线循环
   useEffect(() => {
     let stream = null;
-    let landmarker = null;
+    let detector = null;
     let raf = 0;
     let alive = true;
     let lastUi = 0;
 
     async function init() {
       try {
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 20, max: 24 } },
-            audio: false,
-          });
-          if (!alive) return;
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            await videoRef.current.play();
-            setCamReady(true);
-            setCamStatus('摄像头已开启，正在初始化离线骨骼模型...');
-          }
-          try {
-            landmarker = await getPoseLandmarker();
-            if (alive) setCamStatus('离线 AI 骨骼引擎就绪（MediaPipe 33点 · CPU 防闪退模式）');
-          } catch (err) {
-            if (alive) setCamStatus('骨骼模型初始化受限，可点「✨ 试玩+1」体验');
-          }
-        } else {
-          setCamStatus('当前设备不支持网页摄像头，可使用「✨ 试玩+1」');
+        stream = await openCompatibleCamera();
+        if (!alive) return;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+          setCamReady(true);
+          setCamStatus('摄像头已开启，正在加载 MoveNet 17 点离线模型...');
+        }
+        try {
+          detector = await getMoveNetDetector();
+          if (alive) setCamStatus('MoveNet 17 点离线骨骼引擎就绪（WASM 轻量加速）');
+        } catch {
+          if (alive) setCamStatus('骨骼模型初始化受限，可点「✨ 试玩+1」体验');
         }
       } catch {
-        setCamStatus('请在系统设置中允许相机权限，或先点「✨ 试玩+1」');
+        setCamStatus('未检测到摄像头或未开启权限，可点「✨ 试玩+1」体验');
       }
     }
 
@@ -312,59 +305,66 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         const ctx = cv.getContext('2d');
         ctx.clearRect(0, 0, cv.width, cv.height);
 
-        // 严格 100ms (10 FPS) 节流 + 单飞锁，防止安卓 WebView 内存/CPU 过载闪退
-        if (landmarker && v && v.readyState >= 2 && !s.paused && !s.inferring && now - s.lastInferTs >= 100) {
+        // 65ms (~15 FPS) 节流 + 单飞锁异步推理，手机/电视均流畅不闪退
+        if (detector && v && v.readyState >= 2 && !s.paused && !s.inferring && now - s.lastInferTs >= 65) {
           s.inferring = true;
           s.lastInferTs = now;
-          try {
-            const res = landmarker.detectForVideo(v, performance.now());
-            const lm = res && res.landmarks && res.landmarks[0];
-            if (lm) {
-              const rawPts = pose.fromMediaPipeLandmarks(lm, v.videoWidth || 320, v.videoHeight || 240);
-              const pts = s.poseFilter.filter(rawPts, now);
-              s.lastPts = pts;
-              const eff = pose.getEffectiveRanges(cfg, s.precisionMode);
-              const opts = {
-                aspect: (v.videoWidth || 320) / (v.videoHeight || 240),
-                gravityVec: s.gravityVec,
-                minScore: eff.minScore,
-              };
-              const angL = pose.mainAngle(pts, cfg, 'left', opts);
-              const angR = pose.mainAngle(pts, cfg, 'right', opts);
-              if (angL != null && angR == null) s.side = 'left';
-              else if (angR != null && angL == null) s.side = 'right';
-              const raw = s.side === 'left' ? angL : angR;
+          detector.estimatePoses(v, { maxPoses: 1, flipHorizontal: false })
+            .then((poses) => {
+              if (!alive) return;
+              const kps = poses && poses[0] && poses[0].keypoints;
+              if (kps && kps.length >= 17) {
+                const ts = Date.now();
+                const vw = v.videoWidth || 320;
+                const vh = v.videoHeight || 240;
+                const rawPts = pose.fromMoveNetKeypoints(kps, vw, vh);
+                const pts = s.poseFilter.filter(rawPts, ts);
+                s.lastPts = pts;
+                const eff = pose.getEffectiveRanges(cfg, s.precisionMode);
+                const opts = {
+                  aspect: vw / vh,
+                  gravityVec: s.gravityVec,
+                  minScore: eff.minScore,
+                };
+                const angL = pose.mainAngle(pts, cfg, 'left', opts);
+                const angR = pose.mainAngle(pts, cfg, 'right', opts);
+                if (angL != null && angR == null) s.side = 'left';
+                else if (angR != null && angL == null) s.side = 'right';
+                const raw = s.side === 'left' ? angL : angR;
 
-              if (raw != null && s.boneGuard.check(pts, cfg, s.side, opts.aspect)) {
-                const med = pose.median3(s.angleBuf, raw);
-                const flt = s.angleFilter.filter(med, now);
-                if (s.repPhase === 'calibrating') {
-                  s.baselineSamples.push(flt);
-                } else {
-                  const cal = Math.max(0, Math.min(180, flt - s.baselineOffset));
-                  s.curAngleVal = cal;
-                  if (s.started && s.angleLog.length < 600) {
-                    s.angleLog.push({
-                      ts: now - s.startTs,
-                      raw: +raw.toFixed(1),
-                      flt: +flt.toFixed(1),
-                      cal: +cal.toFixed(1),
-                      phase: s.repPhase,
-                    });
-                  }
-                  if (now - lastUi > 180) {
-                    lastUi = now;
-                    setCurAngle(s.precisionMode ? cal.toFixed(1) : String(Math.round(cal)));
-                    setLogCount(s.angleLog.length);
-                  }
-                  if (s.started && s.repPhase !== 'done') {
-                    runStateMachine(cal, now);
+                if (raw != null && s.boneGuard.check(pts, cfg, s.side, opts.aspect)) {
+                  const med = pose.median3(s.angleBuf, raw);
+                  const flt = s.angleFilter.filter(med, ts);
+                  if (s.repPhase === 'calibrating') {
+                    s.baselineSamples.push(flt);
+                  } else {
+                    const cal = Math.max(0, Math.min(180, flt - s.baselineOffset));
+                    s.curAngleVal = cal;
+                    if (s.started && s.angleLog.length < 600) {
+                      s.angleLog.push({
+                        ts: ts - s.startTs,
+                        raw: +raw.toFixed(1),
+                        flt: +flt.toFixed(1),
+                        cal: +cal.toFixed(1),
+                        phase: s.repPhase,
+                      });
+                    }
+                    if (ts - lastUi > 160) {
+                      lastUi = ts;
+                      setCurAngle(s.precisionMode ? cal.toFixed(1) : String(Math.round(cal)));
+                      setLogCount(s.angleLog.length);
+                    }
+                    if (s.started && s.repPhase !== 'done') {
+                      runStateMachine(cal, ts);
+                    }
                   }
                 }
               }
-            }
-          } catch {}
-          s.inferring = false;
+            })
+            .catch(() => {})
+            .finally(() => {
+              s.inferring = false;
+            });
         }
 
         // 1. 绘制 10 项专属 AR 森林魔法特效
@@ -523,6 +523,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
 
   return (
     <div className="page-pad">
+      <div className="train-layout-tv">
       <div className="train-stage">
         <video ref={videoRef} className={`train-video ${mirror ? 'mirror' : ''}`} playsInline muted />
         <canvas ref={canvasRef} className="train-canvas" />
@@ -588,6 +589,7 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
       </div>
 
       {/* 远距大字 HUD */}
+      <div>
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
@@ -660,6 +662,8 @@ export default function TrainPage({ user, params, onBack, onRefresh, showToast }
         <button className="btn btn-primary btn-sm" onClick={() => setPaused((v) => !v)}>
           {paused ? '继续' : '暂停'}
         </button>
+      </div>
+      </div>
       </div>
 
       {rewardModal && (

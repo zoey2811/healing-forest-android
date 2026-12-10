@@ -571,3 +571,40 @@ html, body, #root {
   height: 100%;
   object-fit: cover;
 }
+
+/* ====== 电视遥控器方向键聚焦高亮（不影响手机触屏） ====== */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid #fde047;
+  outline-offset: 2px;
+}
+
+/* ====== 智能电视 / 平板横屏大屏自适应（手机竖屏 100% 保持原样） ====== */
+@media (min-width: 768px) and (orientation: landscape) {
+  .app-shell {
+    max-width: 1180px;
+  }
+
+  .bottom-nav {
+    max-width: 1180px;
+  }
+
+  .zone-tile {
+    height: 156px;
+  }
+
+  .train-layout-tv {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  .train-layout-tv .train-stage {
+    max-height: 76vh;
+    aspect-ratio: 4 / 3;
+    margin-bottom: 0;
+  }
+}
