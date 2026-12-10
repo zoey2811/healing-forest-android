@@ -583,19 +583,8 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
             <button className="btn btn-primary btn-block btn-sm" onClick={handleChangePwd}>验证并修改密码</button>
           </div>
 
-          <div className="card">
-            <div className="section-title" style={{ marginBottom: 6 }}>云端同步模式（预留接口）</div>
-            <div style={{ fontSize: 11, color: '#5b7b6c', marginBottom: 8 }}>
-              当前默认「独立离线版」；后续在微信云开发为 rehabCloud 开启 HTTP 访问后，填入 URL 即可与小程序实时互通。
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input className="input-box" value={cloudUrl} onChange={(e) => setCloudUrl(e.target.value)} placeholder="留空即离线模式，或填 https://..." />
-              <button className="btn btn-secondary" style={{ flexShrink: 0 }} onClick={handleSaveCloud}>保存</button>
-            </div>
-          </div>
-
           <div className="card" style={{ borderColor: '#fecaca' }}>
-            <div className="section-title" style={{ color: '#b91c1c', marginBottom: 8 }}>彻底注销当前账号</div>
+            <div className="section-title" style={{ color: '#b91c1c', marginBottom: 8 }}>⚠️ 注销当前账号</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input className="input-box" type="password" value={delPwd} onChange={(e) => setDelPwd(e.target.value)} placeholder="输入当前登录密码确认" />
               <button className="btn btn-danger" style={{ flexShrink: 0 }} onClick={handleDelete}>注销</button>

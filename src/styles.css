@@ -74,37 +74,52 @@ html, body, #root {
 .btn {
   border: none;
   border-radius: 14px;
-  padding: 12px 16px;
+  padding: 11px 16px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: transform 0.1s ease, opacity 0.15s ease;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
 }
 
 .btn:active {
-  transform: scale(0.97);
+  transform: translateY(2px);
 }
 
 .btn-primary {
   background: linear-gradient(135deg, #16a34a, #10b981);
   color: #fff;
-  box-shadow: 0 6px 16px rgba(22, 163, 74, 0.24);
+  border-bottom: 4px solid #15803d;
+  box-shadow: 0 6px 16px rgba(22, 163, 74, 0.28);
+}
+
+.btn-primary:active {
+  border-bottom-width: 2px;
+  box-shadow: 0 2px 8px rgba(22, 163, 74, 0.2);
 }
 
 .btn-secondary {
-  background: #ecfbf2;
+  background: #ecfdf5;
   color: #15803d;
-  border: 1px solid rgba(22, 163, 74, 0.25);
+  border: 1px solid rgba(22, 163, 74, 0.22);
+  border-bottom: 3px solid #bbf7d0;
+}
+
+.btn-amber {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  border-bottom: 4px solid #b45309;
+  box-shadow: 0 5px 14px rgba(234, 88, 12, 0.28);
 }
 
 .btn-danger {
   background: #fee2e2;
   color: #b91c1c;
   border: 1px solid rgba(220, 38, 38, 0.25);
+  border-bottom: 3px solid #fca5a5;
 }
 
 .btn-block {
@@ -248,11 +263,68 @@ html, body, #root {
   text-align: center;
 }
 
-/* Forest Sandbox Grid */
+/* Forest Sandbox Grid（与原小程序 1:1 对齐：3 列 2 行圆角实景卡片） */
+.hero-card-mp {
+  background: linear-gradient(135deg, #15803d 0%, #10b981 58%, #34d399 100%);
+  border-radius: 18px;
+  padding: 16px 15px 14px;
+  color: #fff;
+  margin-bottom: 12px;
+  box-shadow: 0 10px 24px rgba(21, 128, 61, 0.24);
+}
+
+.pk-entry-mp {
+  background: linear-gradient(120deg, #fffbeb 0%, #fef3c7 45%, #ecfdf5 100%);
+  border: 1.5px solid rgba(245, 158, 11, 0.38);
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.12);
+  cursor: pointer;
+}
+
+.forest-map-mp {
+  background: linear-gradient(180deg, #e2f5eb 0%, #eef9f2 48%, #ffffff 100%);
+  border: 1px solid rgba(22, 163, 74, 0.15);
+  border-radius: 18px;
+  padding: 12px 12px 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 8px 20px rgba(15, 68, 42, 0.06);
+}
+
+.play-cta-mp {
+  background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+  border: 1.5px solid rgba(22, 163, 74, 0.3);
+  border-bottom: 4px solid rgba(21, 128, 61, 0.32);
+  border-radius: 18px;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.visitor-strip-mp {
+  margin-top: 12px;
+  background: #fffdf5;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .zone-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
 }
 
 .zone-tile {
@@ -262,7 +334,13 @@ html, body, #root {
   border: 1.5px solid rgba(22, 163, 74, 0.18);
   background: #0f291e;
   cursor: pointer;
-  aspect-ratio: 4 / 3;
+  height: 112px;
+  box-shadow: 0 5px 14px rgba(15, 68, 42, 0.14);
+}
+
+.zone-tile.can-up {
+  border-color: #f59e0b;
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.22);
 }
 
 .zone-tile img {
@@ -275,33 +353,40 @@ html, body, #root {
 .zone-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.08) 25%, rgba(9, 29, 22, 0.82) 100%);
+  background: linear-gradient(180deg, rgba(10, 32, 22, 0.14) 0%, rgba(10, 32, 22, 0.04) 42%, rgba(10, 32, 22, 0.78) 100%);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 10px;
+  padding: 6px 7px;
   color: #fff;
 }
 
 .zone-lv-tag {
-  align-self: flex-start;
-  background: rgba(20, 51, 38, 0.76);
-  border: 1px solid rgba(110, 231, 183, 0.45);
-  color: #a7f3d0;
-  font-size: 11px;
+  align-self: flex-end;
+  background: rgba(236, 253, 245, 0.92);
+  color: #15803d;
+  font-size: 10px;
   font-weight: 800;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 99px;
 }
 
+.zone-lv-tag.up {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+}
+
 .zone-name {
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 900;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 .zone-sub {
-  font-size: 11px;
-  color: #d1fae5;
+  font-size: 10px;
+  color: #dcfce7;
+  font-weight: 700;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 /* Resource Chips */

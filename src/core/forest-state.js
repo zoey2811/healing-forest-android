@@ -13,73 +13,73 @@ export const ZONES = [
   {
     id: 'ancient_tree',
     name: '生命古树',
-    subtitle: '森林核心·生机之源',
-    sceneDesc: '古老树冠守护整片森林，每次坚持康复都在点亮枝头新绿。',
+    subtitle: '枯木沉睡',
+    stages: ['枯木沉睡', '新芽初绽', '华盖亭亭', '万灵神木'],
+    sceneDesc: '森林的心脏，随您的康复历程生根发芽、参天蔽日。',
     costs: [
-      { sunlight: 10 },
-      { dew: 4, wood: 4, sunlight: 15 },
-      { dew: 8, spring: 6, wood: 8, sunlight: 25 },
-      { dew: 12, spring: 10, soil: 10, wood: 12, sunlight: 40 },
+      { dew: 15, sunlight: 30 },
+      { dew: 65, spring: 65, sunlight: 180 },
+      { dew: 140, spring: 140, soil: 120, wood: 120, sunlight: 360 },
     ],
   },
   {
     id: 'flower_bed',
     name: '晨露花圃',
-    subtitle: '肩部训练·甘露滋养',
-    sceneDesc: '清晨露珠滴落花瓣，肩部舒展让整片花圃生机盎然。',
+    subtitle: '干涸花畦',
+    stages: ['干涸花畦', '雏菊点点', '绣球锦簇', '琉璃仙境'],
+    sceneDesc: '通过「肩关节外展」召唤甘露，滋养四季繁花。',
     costs: [
-      { dew: 4, sunlight: 8 },
-      { dew: 8, sunlight: 14 },
-      { dew: 12, spring: 4, sunlight: 20 },
-      { dew: 16, spring: 8, sunlight: 30 },
+      { dew: 20, sunlight: 25 },
+      { dew: 85, sunlight: 120 },
+      { dew: 180, spring: 40, sunlight: 240 },
     ],
   },
   {
     id: 'water_mill',
     name: '清泉水车',
-    subtitle: '肘臂力量·山泉驱动',
-    sceneDesc: '山涧清泉流过木轮，规律的肘臂屈伸让水车轻快转动。',
+    subtitle: '干涸古井',
+    stages: ['干涸古井', '涓涓细流', '水车悠悠', '翡翠镜湖'],
+    sceneDesc: '通过「屈肘弯举」从古井提水，让森林溪流欢快流淌。',
     costs: [
-      { spring: 4, sunlight: 8 },
-      { spring: 8, wood: 4, sunlight: 14 },
-      { spring: 12, wood: 8, sunlight: 20 },
-      { spring: 16, wood: 12, sunlight: 30 },
+      { spring: 20, sunlight: 25 },
+      { spring: 85, sunlight: 120 },
+      { spring: 180, dew: 40, sunlight: 240 },
     ],
   },
   {
     id: 'pine_grove',
     name: '松果林地',
-    subtitle: '下肢稳健·沃土扎根',
-    sceneDesc: '挺拔松林扎根沃土，每一次稳健抬腿都让林地更加茂密。',
+    subtitle: '荒芜沙地',
+    stages: ['荒芜沙地', '青苔松苗', '松涛阵阵', '荧光秘林'],
+    sceneDesc: '通过「直腿前抬高」注入大地能量，孕育苍翠松林。',
     costs: [
-      { soil: 4, sunlight: 8 },
-      { soil: 8, dew: 4, sunlight: 14 },
-      { soil: 12, dew: 6, sunlight: 20 },
-      { soil: 16, dew: 10, sunlight: 30 },
+      { soil: 18, sunlight: 25 },
+      { soil: 80, sunlight: 120 },
+      { soil: 170, wood: 40, sunlight: 240 },
     ],
   },
   {
     id: 'vine_bridge',
     name: '溪流藤桥',
-    subtitle: '膝躯协同·青藤跨溪',
-    sceneDesc: '青翠藤蔓跨越林间溪流，匀速伸展让桥梁日渐稳固。',
+    subtitle: '断岸残桩',
+    stages: ['断岸残桩', '青藤独木', '繁花木桥', '彩虹廊桥'],
+    sceneDesc: '通过「坐姿伸膝」匀速伸展，催生跨越溪流的鲜花藤桥。',
     costs: [
-      { wood: 4, sunlight: 8 },
-      { wood: 8, soil: 4, sunlight: 14 },
-      { wood: 12, soil: 8, sunlight: 20 },
-      { wood: 16, soil: 10, sunlight: 30 },
+      { wood: 20, sunlight: 25 },
+      { wood: 85, sunlight: 120 },
+      { wood: 180, soil: 40, sunlight: 240 },
     ],
   },
   {
     id: 'tree_house',
     name: '精灵树屋',
-    subtitle: '伙伴栖所·治愈庇护',
-    sceneDesc: '藏在树梢的温暖木屋，陪伴你度过每一个康复打卡日。',
+    subtitle: '林间空地',
+    stages: ['林间空地', '温馨木帐', '童话木屋', '云端树堡'],
+    sceneDesc: '汇聚四种自然资源打造的森林守护者与小动物之家。',
     costs: [
-      { wood: 4, dew: 4, sunlight: 10 },
-      { wood: 8, spring: 6, sunlight: 16 },
-      { wood: 12, soil: 8, sunlight: 24 },
-      { wood: 16, dew: 10, spring: 10, sunlight: 35 },
+      { dew: 18, spring: 18, soil: 15, wood: 15, sunlight: 40 },
+      { dew: 55, spring: 55, soil: 50, wood: 50, sunlight: 160 },
+      { dew: 110, spring: 110, soil: 100, wood: 100, sunlight: 320 },
     ],
   },
 ];
@@ -193,7 +193,8 @@ export function loadForestState(userId = 'P1001') {
     st.pettedDate = today;
     st.pettedToday = {};
   }
-  saveForestState(userId, st);
+  // 读取时绝不反向覆盖云端 rehab_forest，仅缓存到本地
+  saveForestState(userId, st, true);
   return st;
 }
 
@@ -211,11 +212,13 @@ export function applyCloudForestState(userId, cloudState) {
     ...cloudState,
     resources: { ...(local.resources || {}), ...(cloudState.resources || {}) },
     zones: { ...(local.zones || {}), ...(cloudState.zones || {}) },
+    unlockedAnimals: Array.isArray(cloudState.unlockedAnimals) && cloudState.unlockedAnimals.length > 0
+      ? cloudState.unlockedAnimals
+      : local.unlockedAnimals,
+    totalReps: cloudState.totalReps != null ? Number(cloudState.totalReps) : Number(local.totalReps || 0),
+    streakDays: cloudState.streakDays != null ? Number(cloudState.streakDays) : Number(local.streakDays || 1),
   };
-  const key = STORAGE_PREFIX + String(userId).toUpperCase();
-  try {
-    localStorage.setItem(key, JSON.stringify(merged));
-  } catch {}
+  saveForestState(userId, merged, true);
 }
 
 export function saveForestState(userId, st, skipCloud = false) {
@@ -257,6 +260,7 @@ export function getForestViewModel(userId = 'P1001') {
     return {
       ...z,
       level: lv,
+      stageTitle: (z.stages && z.stages[lv]) || z.subtitle,
       isMax,
       nextCost,
       canUpgrade,

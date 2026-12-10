@@ -70,28 +70,28 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
         </div>
       </div>
 
-      {/* 2. 森林守护者头部与繁荣度卡（1:1 复刻） */}
-      <div className="card" style={{ background: 'linear-gradient(135deg,#15803d,#10b981)', color: '#fff', border: 'none' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      {/* 2. 森林守护者头部与繁荣度卡（1:1 复刻小程序翠绿晨曦渐变） */}
+      <div className="hero-card-mp">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <span style={{ fontSize: 11, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: 99, fontWeight: 700 }}>
+            <span style={{ fontSize: 11, background: 'rgba(255,255,255,0.18)', color: '#fef08a', padding: '3px 10px', borderRadius: 99, fontWeight: 700 }}>
               🌲 {vm.forestRank}
             </span>
             <div style={{ fontSize: 19, fontWeight: 900, marginTop: 6 }}>治愈森林 · 康复花园</div>
           </div>
-          <div style={{ background: 'rgba(255,255,255,0.18)', borderRadius: 14, padding: '8px 12px', textAlign: 'center' }}>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>☀️ {res.sunlight || 0}</div>
-            <div style={{ fontSize: 10, color: '#d1fae5' }}>阳光值</div>
+          <div style={{ background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 12, padding: '6px 11px', textAlign: 'center' }}>
+            <div style={{ fontSize: 16, fontWeight: 900, color: '#fef08a' }}>☀️ {res.sunlight || 0}</div>
+            <div style={{ fontSize: 10, color: '#ecfdf5' }}>阳光值</div>
           </div>
         </div>
 
         <div style={{ marginTop: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#d1fae5', marginBottom: 4 }}>
-            <span>森林繁荣度 Lv.{vm.totalLevel} / {vm.maxTotalLevel}</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#ecfdf5', marginBottom: 5 }}>
+            <span style={{ fontWeight: 700 }}>森林繁荣度 Lv.{vm.totalLevel} / {vm.maxTotalLevel}</span>
             <span>已累计康复 {vm.state.totalReps} 次 · 伙伴 {vm.animals.filter((a) => a.unlocked).length}/{vm.animals.length}</span>
           </div>
-          <div style={{ height: 7, background: 'rgba(255,255,255,0.22)', borderRadius: 99, overflow: 'hidden' }}>
-            <div style={{ width: `${prosperityPct}%`, height: '100%', background: '#fde047', borderRadius: 99 }} />
+          <div style={{ height: 8, background: 'rgba(0,0,0,0.18)', borderRadius: 99, overflow: 'hidden' }}>
+            <div style={{ width: `${prosperityPct}%`, height: '100%', background: 'linear-gradient(90deg,#fde047,#fbbf24)', borderRadius: 99 }} />
           </div>
         </div>
 
@@ -107,48 +107,44 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
               key={aid}
               onClick={() => onNavigate('train', { actionId: aid })}
               style={{
-                background: 'rgba(255,255,255,0.16)', borderRadius: 12, padding: '8px 4px',
-                textAlign: 'center', cursor: 'pointer',
+                background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.22)',
+                borderRadius: 10, padding: '7px 4px', textAlign: 'center', cursor: 'pointer',
               }}
             >
-              <div style={{ fontSize: 16 }}>{icon} <b>{val}</b></div>
-              <div style={{ fontSize: 10, color: '#d1fae5', marginTop: 2 }}>{lbl}</div>
+              <div style={{ fontSize: 15 }}>{icon}</div>
+              <div style={{ fontSize: 13, fontWeight: 800 }}>{val}</div>
+              <div style={{ fontSize: 10, color: '#dcfce7' }}>{lbl}</div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* 3. 独立醒目的匹配 PK 竞技场入口卡 */}
-      <div
-        className="card"
-        onClick={() => onNavigate('pk')}
-        style={{
-          background: 'linear-gradient(135deg,#0f766e,#14b8a6)', color: '#fff', border: 'none',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, cursor: 'pointer',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 28 }}>⚔️</span>
+      {/* 3. 独立醒目的匹配 PK 竞技场入口卡（暖金渐变 + 3D 橙色立体按钮） */}
+      <div className="pk-entry-mp" onClick={() => onNavigate('pk')}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+          <span style={{ fontSize: 26 }}>⚔️</span>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 800 }}>森林康复匹配 PK 竞技场</div>
-            <div style={{ fontSize: 11, color: '#ccfbf1', marginTop: 2 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, color: '#92400e' }}>森林康复匹配 PK 竞技场</div>
+            <div style={{ fontSize: 11, color: '#78350f', marginTop: 2 }}>
               自选或随机动作 · 精准度优先评判 · 隐私仅看进度
             </div>
           </div>
         </div>
-        <span style={{ background: 'rgba(255,255,255,0.22)', padding: '6px 12px', borderRadius: 99, fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap' }}>
+        <button className="btn btn-amber btn-sm" style={{ borderRadius: 99, flexShrink: 0 }}>
           去匹配 ➔
-        </span>
+        </button>
       </div>
 
       {/* 4. 轻量可折叠语音助手胶囊 */}
-      <div className="card" style={{ padding: '10px 14px' }}>
+      <div className="card" style={{ padding: '10px 14px', marginBottom: 12 }}>
         <div
           onClick={() => setVoiceOpen((v) => !v)}
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', fontSize: 12 }}
         >
           <span>🎤 语音快捷口令：点击展开直达动作</span>
-          <span style={{ color: '#15803d', fontWeight: 700 }}>{voiceOpen ? '收起 ▴' : '口令 ▾'}</span>
+          <span style={{ color: '#15803d', fontWeight: 700, background: '#ecfdf5', padding: '2px 8px', borderRadius: 99 }}>
+            {voiceOpen ? '收起 ▴' : '口令 ▾'}
+          </span>
         </div>
         {voiceOpen && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
@@ -166,30 +162,31 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
         )}
       </div>
 
-      {/* 5. 森林生态沙盘全景图（6 大地块 + 随行伙伴气泡） */}
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-          <span>☁️ 🐦 ✨</span>
+      {/* 5. 森林生态沙盘全景图（3 列 2 行 24 阶实景缩略图 + 暖色随行伙伴栏） */}
+      <div className="forest-map-mp">
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '0 6px', marginBottom: 4 }}>
+          <span>☁️</span>
+          <span>🐦 ✨</span>
           <span>🌤️</span>
         </div>
-        <div className="section-head">
-          <span className="section-title">🗺️ 森林生态沙盘</span>
+        <div style={{ textAlign: 'center', fontSize: 14, fontWeight: 800, color: '#143326', marginBottom: 10 }}>
+          🗺️ 森林生态沙盘
         </div>
         <div className="zone-grid">
           {vm.zones.map((z) => (
             <div
               key={z.id}
-              className="zone-tile"
+              className={`zone-tile ${z.canUpgrade ? 'can-up' : ''}`}
               onClick={() => onNavigate('zone-scene', { zoneId: z.id, ownerId: user.id, readonly: false })}
             >
               <img src={z.thumb} alt={z.name} />
               <div className="zone-overlay">
-                <span className="zone-lv-tag">
+                <span className={`zone-lv-tag ${z.canUpgrade ? 'up' : ''}`}>
                   {z.canUpgrade ? '✨可升级' : `Lv.${z.level}`}
                 </span>
                 <div>
                   <div className="zone-name">{z.name}</div>
-                  <div className="zone-sub">{z.subtitle}</div>
+                  <div className="zone-sub">{z.stageTitle}</div>
                 </div>
               </div>
             </div>
@@ -197,44 +194,33 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
         </div>
 
         {visitor && (
-          <div style={{
-            marginTop: 12, padding: '10px 12px', borderRadius: 14,
-            background: '#f0fdf4', border: '1px solid #bbf7d0',
-            display: 'flex', alignItems: 'center', gap: 10,
-          }}>
-            <span style={{ fontSize: 28 }}>{visitor.icon}</span>
+          <div className="visitor-strip-mp">
+            <span style={{ fontSize: 26 }}>{visitor.icon}</span>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: '#14532d' }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#92400e' }}>
                 {visitor.name} · 亲密度 Lv.{visitor.intimacy}（{visitor.skill}）
               </div>
-              <div style={{ fontSize: 11, color: '#5b7b6c', marginTop: 2 }}>“{visitor.quote}”</div>
+              <div style={{ fontSize: 11, color: '#78350f', marginTop: 2 }}>“{visitor.quote}”</div>
             </div>
           </div>
         )}
       </div>
 
-      {/* 6. 今日最推荐的一步：立体主行动按钮 */}
+      {/* 6. 今日最推荐的一步：3D 立体游戏行动主按钮卡 */}
       {firstQuest && (
-        <div
-          className="card"
-          onClick={() => onNavigate('train', { actionId: firstQuest.actionId })}
-          style={{
-            background: 'linear-gradient(135deg,#16a34a,#059669)', color: '#fff', border: 'none',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, cursor: 'pointer',
-          }}
-        >
-          <div>
-            <span style={{ fontSize: 10, background: 'rgba(255,255,255,0.22)', padding: '2px 8px', borderRadius: 99, fontWeight: 700 }}>
+        <div className="play-cta-mp" onClick={() => onNavigate('train', { actionId: firstQuest.actionId })}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ fontSize: 10, background: 'rgba(255,255,255,0.88)', color: '#15803d', padding: '2px 8px', borderRadius: 99, fontWeight: 800 }}>
               ✨ 今日最推荐行动
             </span>
-            <div style={{ fontSize: 16, fontWeight: 900, marginTop: 4 }}>{firstQuest.actionName}</div>
-            <div style={{ fontSize: 11, color: '#d1fae5', marginTop: 2 }}>
+            <div style={{ fontSize: 16, fontWeight: 900, color: '#143326', marginTop: 4 }}>{firstQuest.actionName}</div>
+            <div style={{ fontSize: 11, color: '#4b6b5c', marginTop: 2 }}>
               {firstQuest.magicIcon} {firstQuest.magicName} · 今日进度 {firstQuest.progress}/{firstQuest.targetReps}
             </div>
           </div>
-          <span style={{ background: '#fef08a', color: '#14532d', padding: '8px 14px', borderRadius: 12, fontSize: 13, fontWeight: 900, whiteSpace: 'nowrap' }}>
+          <button className="btn btn-primary btn-sm" style={{ padding: '10px 14px', flexShrink: 0 }}>
             立即开练 ▶
-          </span>
+          </button>
         </div>
       )}
 
