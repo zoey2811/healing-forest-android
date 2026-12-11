@@ -522,6 +522,12 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
             <div className="input-group">
               <input
                 className="input-box"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={user.email ? '输入要换绑的新安全邮箱' : '输入安全邮箱（如 name@qq.com）'}

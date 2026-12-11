@@ -30,6 +30,8 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
   const [recCooldown, setRecCooldown] = useState(0);
   const [recHintCode, setRecHintCode] = useState('');
 
+  const regEmailRef = useRef(null);
+  const recEmailRef = useRef(null);
   const timersRef = useRef({});
   useEffect(() => () => {
     clearInterval(timersRef.current.reg);
@@ -60,7 +62,9 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
 
   const handleSendRegCode = async () => {
     if (regCooldown > 0) return;
-    const res = await sendEmailCodeAsync({ email: regEmail, purpose: 'register' });
+    const rawEmail = String((regEmailRef.current && regEmailRef.current.value) || regEmail || '').trim();
+    if (rawEmail !== regEmail) setRegEmail(rawEmail);
+    const res = await sendEmailCodeAsync({ email: rawEmail, purpose: 'register' });
     showToast(res.msg);
     if (res.ok) {
       startTimer('reg', setRegCooldown);
@@ -86,7 +90,9 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
 
   const handleSendRecCode = async () => {
     if (recCooldown > 0) return;
-    const res = await sendEmailCodeAsync({ email: recEmail, purpose: 'reset' });
+    const rawEmail = String((recEmailRef.current && recEmailRef.current.value) || recEmail || '').trim();
+    if (rawEmail !== recEmail) setRecEmail(rawEmail);
+    const res = await sendEmailCodeAsync({ email: rawEmail, purpose: 'reset' });
     showToast(res.msg);
     if (res.ok) {
       startTimer('rec', setRecCooldown);
@@ -203,6 +209,12 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
               <label className="input-label">已绑定的安全邮箱</label>
               <input
                 className="input-box"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
                 placeholder="请输入注册或绑定的邮箱（如 name@qq.com）"
@@ -252,7 +264,19 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">绑定安全邮箱（用于改密及找回密码）</label>
-            <input className="input-box" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="输入安全邮箱（如 name@qq.com）" />
+            <input
+              ref={regEmailRef}
+              className="input-box"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={regEmail}
+              onChange={(e) => setRegEmail(e.target.value)}
+              placeholder="输入安全邮箱（如 name@qq.com）"
+            />
           </div>
           <div className="input-group">
             <label className="input-label">6 位邮箱验证码</label>
@@ -297,7 +321,19 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">绑定的安全邮箱</label>
-            <input className="input-box" value={recEmail} onChange={(e) => setRecEmail(e.target.value)} placeholder="输入已绑定的安全邮箱" />
+            <input
+              ref={recEmailRef}
+              className="input-box"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={recEmail}
+              onChange={(e) => setRecEmail(e.target.value)}
+              placeholder="输入已绑定的安全邮箱"
+            />
           </div>
           <div className="input-group">
             <label className="input-label">6 位邮箱验证码</label>

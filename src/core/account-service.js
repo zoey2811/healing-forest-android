@@ -694,19 +694,32 @@ export function getUserById(uid) {
   return db.users[String(uid || '').toUpperCase()] || null;
 }
 
-/** ====== 6 位邮箱验证码系统（与小程序 1:1 一致：60s 冷却、10 分钟有效、5 次试错、一邮一号） ====== */
+/** ====== 6 位邮箱验证码系统（云端优先，离线兜底） ====== */
 export async function sendEmailCodeAsync({ email, purpose, userId }) {
+  let targetEmail = String(email || '').trim().toLowerCase();
+
+  if (purpose !== 'change_pwd' && !isValidEmail(targetEmail)) {
+    return { ok: false, msg: '请输入正确的安全邮箱地址' };
+  }
+
+  // 1. 优先请求云端 CloudBase 发送真实邮件（云端会校验一邮一号与已绑定账号）
+  const cloudRes = await callCloudOptional('sendEmailCode', {
+    email: targetEmail,
+    purpose,
+    userId,
+  });
+  if (cloudRes) return cloudRes;
+
+  // 2. 仅在离线/无云端响应时走本地兜底校验
   const db = loadDB();
   if (!db.verifyCodes) db.verifyCodes = {};
-  let targetEmail = String(email || '').trim().toLowerCase();
 
   if (purpose === 'change_pwd') {
     const u = db.users[String(userId || '').toUpperCase()];
-    if (!u || !u.email) return { ok: false, msg: '当前账号尚未绑定安全邮箱，请先绑定后再修改密码' };
+    if (!u || !u.email || u.email.includes('*')) {
+      return { ok: false, msg: '当前账号尚未绑定安全邮箱或需联网验证' };
+    }
     targetEmail = u.email.toLowerCase();
-  }
-  if (!isValidEmail(targetEmail)) {
-    return { ok: false, msg: '请输入正确的安全邮箱地址' };
   }
   if (purpose === 'register' || purpose === 'bind') {
     const conflict = Object.values(db.users).find(
@@ -720,10 +733,6 @@ export async function sendEmailCodeAsync({ email, purpose, userId }) {
     const found = Object.values(db.users).find((u) => u && (u.email || '').toLowerCase() === targetEmail);
     if (!found) return { ok: false, msg: '未找到绑定该邮箱的账号，请核对邮箱地址' };
   }
-
-  // 若已配置云端 HTTP 网关，则优先走真实 SMTP 邮件下发
-  const cloudRes = await callCloudOptional('sendEmailCode', { email: targetEmail, purpose, userId });
-  if (cloudRes) return cloudRes;
 
   const key = `${purpose}_${targetEmail}`;
   const now = Date.now();
