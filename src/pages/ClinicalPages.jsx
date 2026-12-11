@@ -305,7 +305,7 @@ export function TherapistPage({ user, onNavigate, onLogout, showToast }) {
 
 const PRESETS = ['🌿', '🦊', '🐿️', '🦉', '🦌', '🐦', '🐰', '🐼', '🌟', '🩺'];
 
-export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }) {
+export function ProfilePage({ user, onUserUpdated, onLogout, onForceLogout, onBack, showToast }) {
   const [tab, setTab] = useState(user.role === 'therapist' ? 'settings' : 'achievements');
   const [name, setName] = useState(user.name || '');
   const [email, setEmail] = useState('');
@@ -433,7 +433,7 @@ export function ProfilePage({ user, onUserUpdated, onLogout, onBack, showToast }
     if (!window.confirm(`确认彻底注销账号 ${user.id}？此操作不可恢复！`)) return;
     const r = await deleteAccountAsync(user.id, delPwd);
     showToast(r.msg);
-    if (r.ok) onLogout();
+    if (r.ok) (onForceLogout || onLogout)();
   };
 
   return (

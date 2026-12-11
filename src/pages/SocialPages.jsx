@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   getFriendsOverview,
+  getSocialOverviewAsync,
   addFriendByIdAsync,
   getMessages,
   getMessagesAsync,
+  markMessagesReadAsync,
   sendMessageAsync,
+  pkCreateInviteRoomAsync,
   getOrStartPact,
   checkInPact,
   waterFriendForestAsync,
@@ -16,17 +19,79 @@ import { playEffectWav } from '../core/audio-service.js';
 
 export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
   const [targetId, setTargetId] = useState('');
-  const [, setTick] = useState(0);
-  const { therapist, friends } = getFriendsOverview(user.id);
+  const [overview, setOverview] = useState(() => {
+    const ov = getFriendsOverview(user.id);
+    return { therapist: ov.therapist, friends: ov.friends || [] };
+  });
+  const [pkTarget, setPkTarget] = useState(null);
+  const [pkActionId, setPkActionId] = useState(ACTIONS[0].id);
+
+  const loadOverview = () => {
+    getSocialOverviewAsync(user.id).then((ov) => {
+      if (ov && ov.ok) {
+        setOverview({
+          therapist: ov.therapist || null,
+          friends: ov.friends || [],
+        });
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadOverview();
+    const timer = setInterval(loadOverview, 8000);
+    return () => clearInterval(timer);
+  }, [user.id]);
 
   const handleAdd = async () => {
     const r = await addFriendByIdAsync(user.id, targetId);
     showToast(r.msg);
     if (r.ok) {
       setTargetId('');
-      setTick((t) => t + 1);
+      loadOverview();
     }
   };
+
+  const handleSendQuickPk = async () => {
+    if (!pkTarget) return;
+    const act = ACTIONS.find((a) => a.id === pkActionId) || ACTIONS[0];
+    const targetReps = Math.min(8, act.repsPerSet || 8);
+    const res = await pkCreateInviteRoomAsync({
+      user,
+      actionId: act.id,
+      targetReps,
+      friendId: pkTarget.id,
+    });
+    if (!res || !res.ok || !res.room) {
+      showToast((res && res.msg) || '发起好友 PK 失败，请检查网络连接');
+      return;
+    }
+    await sendMessageAsync({
+      fromUser: user,
+      toId: pkTarget.id,
+      type: 'pk_invite',
+      text: `⚔️ 向你发起【${act.name}】好友定向 PK（${targetReps}次）`,
+      payload: {
+        roomId: res.room._id,
+        actionId: act.id,
+        actionName: act.name,
+        magicIcon: act.forestMeta.magicIcon,
+        targetReps,
+      },
+    });
+    const targetFriend = pkTarget;
+    setPkTarget(null);
+    showToast(`已向「${targetFriend.name}」发送 PK 战书，正在进入对战房间！`);
+    onNavigate('pk', {
+      inviteRoomId: res.room._id,
+      actionId: act.id,
+      roleInRoom: 'host',
+      friendName: targetFriend.name,
+    });
+  };
+
+  const therapist = overview.therapist;
+  const friends = overview.friends || [];
 
   return (
     <div className="page-pad">
@@ -48,16 +113,23 @@ export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
 
       {therapist && (
         <div className="card">
-          <div className="section-title" style={{ marginBottom: 10 }}>我的主治康复师</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="section-title" style={{ marginBottom: 10 }}>🩺 我的主治康复师</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
               <div className="avatar-circle">{therapist.avatar || '🩺'}</div>
-              <div>
-                <div style={{ fontWeight: 800 }}>{therapist.name}</div>
-                <div style={{ fontSize: 12, color: '#5b7b6c' }}>ID: {therapist.id}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>{therapist.name}</span>
+                  {Number(therapist.unreadCount || 0) > 0 && (
+                    <span className="unread-dot-badge">{therapist.unreadCount}</span>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: '#5b7b6c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {therapist.lastMsgText || `ID: ${therapist.id}`}
+                </div>
               </div>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => onNavigate('chat', { peerId: therapist.id })}>
+            <button className="btn btn-primary btn-sm" style={{ flexShrink: 0 }} onClick={() => onNavigate('chat', { peerId: therapist.id })}>
               发消息
             </button>
           </div>
@@ -66,7 +138,7 @@ export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
 
       <div className="card">
         <div className="section-head">
-          <span className="section-title">康复病友列表</span>
+          <span className="section-title">🌿 康复病友列表</span>
           <span className="section-sub">{friends.length} 位</span>
         </div>
         {friends.length === 0 ? (
@@ -82,18 +154,28 @@ export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
                 padding: '10px 0', borderBottom: '1px solid #eef6f1', gap: 8,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                 <div className="avatar-circle">{f.avatar || '🌿'}</div>
-                <div>
-                  <div style={{ fontWeight: 800 }}>{f.name}</div>
-                  <div style={{ fontSize: 11, color: '#5b7b6c' }}>ID: {f.id}</div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>{f.name}</span>
+                    {Number(f.unreadCount || 0) > 0 && (
+                      <span className="unread-dot-badge">{f.unreadCount}</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#5b7b6c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {f.lastMsgText || `ID: ${f.id}`}
+                  </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('visit-forest', { friendId: f.id })}>
+              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                <button className="btn btn-amber btn-sm" style={{ padding: '6px 9px' }} onClick={() => setPkTarget(f)}>
+                  ⚔️ PK
+                </button>
+                <button className="btn btn-secondary btn-sm" style={{ padding: '6px 9px' }} onClick={() => onNavigate('visit-forest', { friendId: f.id })}>
                   串门
                 </button>
-                <button className="btn btn-primary btn-sm" onClick={() => onNavigate('chat', { peerId: f.id })}>
+                <button className="btn btn-primary btn-sm" style={{ padding: '6px 9px' }} onClick={() => onNavigate('chat', { peerId: f.id })}>
                   聊天
                 </button>
               </div>
@@ -101,6 +183,27 @@ export function FriendsPage({ user, onNavigate, onGoHome, showToast }) {
           ))
         )}
       </div>
+
+      {pkTarget && (
+        <div className="modal-mask" onClick={() => setPkTarget(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="section-title" style={{ marginBottom: 6 }}>⚔️ 向「{pkTarget.name}」发起好友 PK</div>
+            <div style={{ fontSize: 12, color: '#5b7b6c', marginBottom: 12 }}>
+              选择挑战动作后将自动发送 PK 战书卡片到双方聊天室，点击即可同房对战！
+            </div>
+            <div className="input-group">
+              <label className="input-label">选择对战动作</label>
+              <select className="input-box" value={pkActionId} onChange={(e) => setPkActionId(e.target.value)}>
+                {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setPkTarget(null)}>取消</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSendQuickPk}>发送战书并开房</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -121,9 +224,13 @@ export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
   useEffect(() => {
     if (!peer) return;
     let alive = true;
+    markMessagesReadAsync(user.id, peer.id);
     const poll = () => {
       getMessagesAsync(user.id, peer.id).then((list) => {
-        if (alive && Array.isArray(list)) setMessages(list);
+        if (alive && Array.isArray(list)) {
+          setMessages(list);
+          markMessagesReadAsync(user.id, peer.id);
+        }
       });
     };
     poll();
@@ -218,6 +325,22 @@ export function ChatPage({ user, peerId, onNavigate, onBack, showToast }) {
               }}>
                 <div style={{ fontSize: 11, color: '#5b7b6c', marginBottom: 3 }}>{m.fromName}</div>
                 <div>{m.text}</div>
+                {m.type === 'pk_invite' && m.payload && (
+                  <button
+                    className="btn btn-amber btn-sm"
+                    style={{ marginTop: 8 }}
+                    onClick={() =>
+                      onNavigate('pk', {
+                        inviteRoomId: m.payload.roomId,
+                        actionId: m.payload.actionId,
+                        roleInRoom: mine ? 'host' : 'guest',
+                        friendName: peer.name,
+                      })
+                    }
+                  >
+                    {mine ? '⚔️ 进入我发起的 PK 房间' : '⚔️ 接受战书应战'}
+                  </button>
+                )}
                 {m.type === 'rx_action' && user.role === 'patient' && (
                   <button
                     className="btn btn-primary btn-sm"

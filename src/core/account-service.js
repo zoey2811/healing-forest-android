@@ -1107,3 +1107,42 @@ export async function pkCancelWaitingAsync(roomId) {
   if (!roomId) return { ok: true };
   return (await callCloudOptional('pkCancelWaiting', { roomId })) || { ok: true };
 }
+
+export async function pkCreateInviteRoomAsync({ user, actionId, targetReps, friendId }) {
+  const res = await callCloudOptional('pkCreateInviteRoom', {
+    userId: user.id,
+    name: user.name,
+    avatar: user.avatar || '🌿',
+    actionId,
+    targetReps,
+    friendId,
+  });
+  return res || { ok: false, msg: '发起好友定向 PK 需要联网连接云端服务' };
+}
+
+export async function pkJoinInviteRoomAsync({ user, roomId }) {
+  const res = await callCloudOptional('pkJoinInviteRoom', {
+    userId: user.id,
+    name: user.name,
+    avatar: user.avatar || '🌿',
+    roomId,
+  });
+  return res || { ok: false, msg: '加入好友 PK 房间需要联网连接云端服务' };
+}
+
+export async function getSocialOverviewAsync(userId) {
+  const res = await callCloudOptional('getSocialOverview', { userId });
+  if (res && res.ok) return res;
+  const ov = getFriendsOverview(userId);
+  return {
+    ok: true,
+    therapist: ov.therapist ? { ...ov.therapist, unreadCount: 0, lastMsgText: '点击进入对话' } : null,
+    friends: (ov.friends || []).map((f) => ({ ...f, unreadCount: 0, lastMsgText: '点击聊天或发起 PK' })),
+    pendingRequests: [],
+    totalUnread: 0,
+  };
+}
+
+export async function markMessagesReadAsync(userId, peerId) {
+  await callCloudOptional('markMessagesRead', { userId, peerId });
+}

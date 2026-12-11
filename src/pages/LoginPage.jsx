@@ -6,33 +6,70 @@ import {
   resetPasswordByEmailAsync,
 } from '../core/account-service.js';
 
+/**
+ * 防 Android WebView 输入丢失组件：
+ * 使用非受控 DOM + ref，绝不在重渲染或切换输入框焦点时回写覆盖用户输入
+ */
+function SafeInput({ fieldKey, inputRef, type = 'text', placeholder, maxLength, defaultVal = '', onValueChange }) {
+  const innerRef = useRef(null);
+  const refToUse = inputRef || innerRef;
+  const isEmail = type === 'email';
+
+  const sync = (e) => {
+    const val = (e && e.target && e.target.value) || '';
+    onValueChange && onValueChange(val);
+  };
+
+  return (
+    <input
+      key={fieldKey}
+      ref={refToUse}
+      className="input-box"
+      type={type}
+      inputMode={isEmail ? 'email' : undefined}
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="none"
+      spellCheck={false}
+      maxLength={maxLength}
+      defaultValue={defaultVal}
+      onInput={sync}
+      onChange={sync}
+      onBlur={sync}
+      onCompositionEnd={sync}
+      placeholder={placeholder}
+    />
+  );
+}
+
 export default function LoginPage({ onLoginSuccess, showToast }) {
   const [role, setRole] = useState('patient');
   const [tab, setTab] = useState('login'); // login | register | recover
   const [method, setMethod] = useState('id'); // id | email
-  const [accountId, setAccountId] = useState('');
-  const [loginEmail, setLoginEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
-  const [name, setName] = useState('');
-
-  // 注册邮箱验证码
-  const [regEmail, setRegEmail] = useState('');
-  const [regCode, setRegCode] = useState('');
   const [regCooldown, setRegCooldown] = useState(0);
   const [regHintCode, setRegHintCode] = useState('');
-
-  // 找回密码 / ID 邮箱验证码
-  const [recEmail, setRecEmail] = useState('');
-  const [recCode, setRecCode] = useState('');
-  const [recNewPwd, setRecNewPwd] = useState('');
-  const [recConfirmPwd, setRecConfirmPwd] = useState('');
   const [recCooldown, setRecCooldown] = useState(0);
   const [recHintCode, setRecHintCode] = useState('');
+  const [formResetKey, setFormResetKey] = useState(0);
 
-  const regEmailRef = useRef(null);
-  const recEmailRef = useRef(null);
+  // 所有输入值同时保存在 ref 中，切换输入框或触发 Toast 时绝不丢失
+  const valsRef = useRef({
+    accountId: '',
+    loginEmail: '',
+    password: '',
+    confirmPwd: '',
+    name: '',
+    regEmail: '',
+    regCode: '',
+    recEmail: '',
+    recCode: '',
+    recNewPwd: '',
+    recConfirmPwd: '',
+  });
+  const regEmailDomRef = useRef(null);
+  const recEmailDomRef = useRef(null);
   const timersRef = useRef({});
+
   useEffect(() => () => {
     clearInterval(timersRef.current.reg);
     clearInterval(timersRef.current.rec);
@@ -53,8 +90,15 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
   };
 
   const handleLogin = async () => {
+    const v = valsRef.current;
     showToast('正在连接云端登录...');
-    const res = await loginWithIdOrEmailAsync({ role, method, accountId, email: loginEmail, password });
+    const res = await loginWithIdOrEmailAsync({
+      role,
+      method,
+      accountId: v.accountId,
+      email: v.loginEmail,
+      password: v.password,
+    });
     if (!res.ok) return showToast(res.msg);
     showToast(`欢迎回来：${res.user.id}${res.fromCloud ? '（云端已同步）' : ''}`);
     onLoginSuccess(res.user);
@@ -62,26 +106,27 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
 
   const handleSendRegCode = async () => {
     if (regCooldown > 0) return;
-    const rawEmail = String((regEmailRef.current && regEmailRef.current.value) || regEmail || '').trim();
-    if (rawEmail !== regEmail) setRegEmail(rawEmail);
+    const rawEmail = String((regEmailDomRef.current && regEmailDomRef.current.value) || valsRef.current.regEmail || '').trim();
+    valsRef.current.regEmail = rawEmail;
     const res = await sendEmailCodeAsync({ email: rawEmail, purpose: 'register' });
     showToast(res.msg);
     if (res.ok) {
       startTimer('reg', setRegCooldown);
-      if (res.offlineCode) setRegHintCode(res.offlineCode);
-      else setRegHintCode('');
+      setRegHintCode(res.offlineCode || '');
     }
   };
 
   const handleRegister = async () => {
-    if (password !== confirmPwd) return showToast('两次输入的密码不一致');
+    const v = valsRef.current;
+    const rawEmail = String((regEmailDomRef.current && regEmailDomRef.current.value) || v.regEmail || '').trim();
+    if (v.password !== v.confirmPwd) return showToast('两次输入的密码不一致');
     showToast('正在验证邮箱并创建账号...');
     const res = await registerAccountWithCodeAsync({
       role,
-      name,
-      email: regEmail,
-      emailCode: regCode,
-      password,
+      name: v.name,
+      email: rawEmail,
+      emailCode: v.regCode,
+      password: v.password,
     });
     if (!res.ok) return showToast(res.msg);
     showToast(`注册成功！您的专属 ID 为：${res.user.id}`);
@@ -90,27 +135,29 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
 
   const handleSendRecCode = async () => {
     if (recCooldown > 0) return;
-    const rawEmail = String((recEmailRef.current && recEmailRef.current.value) || recEmail || '').trim();
-    if (rawEmail !== recEmail) setRecEmail(rawEmail);
+    const rawEmail = String((recEmailDomRef.current && recEmailDomRef.current.value) || valsRef.current.recEmail || '').trim();
+    valsRef.current.recEmail = rawEmail;
     const res = await sendEmailCodeAsync({ email: rawEmail, purpose: 'reset' });
     showToast(res.msg);
     if (res.ok) {
       startTimer('rec', setRecCooldown);
-      if (res.offlineCode) setRecHintCode(res.offlineCode);
-      else setRecHintCode('');
+      setRecHintCode(res.offlineCode || '');
     }
   };
 
   const handleRecover = async () => {
-    if (recNewPwd !== recConfirmPwd) return showToast('两次输入的新密码不一致');
-    const res = await resetPasswordByEmailAsync(recEmail, recCode, recNewPwd);
+    const v = valsRef.current;
+    const rawEmail = String((recEmailDomRef.current && recEmailDomRef.current.value) || v.recEmail || '').trim();
+    if (v.recNewPwd !== v.recConfirmPwd) return showToast('两次输入的新密码不一致');
+    const res = await resetPasswordByEmailAsync(rawEmail, v.recCode, v.recNewPwd);
     if (!res.ok) return showToast(res.msg);
     showToast(res.msg);
     setRole(res.role || role);
-    setAccountId(res.recoveredId || '');
+    valsRef.current.accountId = res.recoveredId || '';
+    valsRef.current.password = '';
     setMethod('id');
     setTab('login');
-    setPassword('');
+    setFormResetKey((k) => k + 1);
   };
 
   const handleQuickDemo = async (demoRole) => {
@@ -197,26 +244,21 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           {method === 'id' ? (
             <div className="input-group">
               <label className="input-label">专属账号 ID</label>
-              <input
-                className="input-box"
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
+              <SafeInput
+                fieldKey={`login_id_${formResetKey}`}
+                defaultVal={valsRef.current.accountId}
+                onValueChange={(val) => { valsRef.current.accountId = val; }}
                 placeholder={role === 'therapist' ? '请输入康复师 ID，如：T2001' : '请输入患者 ID，如：P1001'}
               />
             </div>
           ) : (
             <div className="input-group">
               <label className="input-label">已绑定的安全邮箱</label>
-              <input
-                className="input-box"
+              <SafeInput
+                fieldKey={`login_email_${formResetKey}`}
                 type="email"
-                inputMode="email"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
+                defaultVal={valsRef.current.loginEmail}
+                onValueChange={(val) => { valsRef.current.loginEmail = val; }}
                 placeholder="请输入注册或绑定的邮箱（如 name@qq.com）"
               />
             </div>
@@ -224,11 +266,11 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
 
           <div className="input-group">
             <label className="input-label">登录密码</label>
-            <input
-              className="input-box"
+            <SafeInput
+              fieldKey={`login_pwd_${formResetKey}`}
               type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              defaultVal={valsRef.current.password}
+              onValueChange={(val) => { valsRef.current.password = val; }}
               placeholder="请输入登录密码"
             />
           </div>
@@ -260,28 +302,34 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">您的姓名 / 昵称（留空将自动生成）</label>
-            <input className="input-box" value={name} onChange={(e) => setName(e.target.value)} placeholder={role === 'therapist' ? '例如：张医生' : '例如：王小明'} />
+            <SafeInput
+              fieldKey="reg_name"
+              defaultVal={valsRef.current.name}
+              onValueChange={(val) => { valsRef.current.name = val; }}
+              placeholder={role === 'therapist' ? '例如：张医生' : '例如：王小明'}
+            />
           </div>
           <div className="input-group">
             <label className="input-label">绑定安全邮箱（用于改密及找回密码）</label>
-            <input
-              ref={regEmailRef}
-              className="input-box"
+            <SafeInput
+              fieldKey="reg_email"
+              inputRef={regEmailDomRef}
               type="email"
-              inputMode="email"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={regEmail}
-              onChange={(e) => setRegEmail(e.target.value)}
+              defaultVal={valsRef.current.regEmail}
+              onValueChange={(val) => { valsRef.current.regEmail = val; }}
               placeholder="输入安全邮箱（如 name@qq.com）"
             />
           </div>
           <div className="input-group">
             <label className="input-label">6 位邮箱验证码</label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <input className="input-box" maxLength={6} value={regCode} onChange={(e) => setRegCode(e.target.value)} placeholder="输入 6 位邮箱验证码" />
+              <SafeInput
+                fieldKey="reg_code"
+                maxLength={6}
+                defaultVal={valsRef.current.regCode}
+                onValueChange={(val) => { valsRef.current.regCode = val; }}
+                placeholder="输入 6 位邮箱验证码"
+              />
               <button
                 className="btn btn-secondary btn-sm"
                 style={{ flexShrink: 0, opacity: regCooldown > 0 ? 0.6 : 1 }}
@@ -298,11 +346,23 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">设置登录密码（至少 4 位字符）</label>
-            <input className="input-box" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="请设置登录密码" />
+            <SafeInput
+              fieldKey="reg_pwd"
+              type="password"
+              defaultVal={valsRef.current.password}
+              onValueChange={(val) => { valsRef.current.password = val; }}
+              placeholder="请设置登录密码"
+            />
           </div>
           <div className="input-group">
             <label className="input-label">确认登录密码</label>
-            <input className="input-box" type="password" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} placeholder="请再次输入密码确认" />
+            <SafeInput
+              fieldKey="reg_confirm"
+              type="password"
+              defaultVal={valsRef.current.confirmPwd}
+              onValueChange={(val) => { valsRef.current.confirmPwd = val; }}
+              placeholder="请再次输入密码确认"
+            />
           </div>
           <button className="btn btn-primary btn-block" onClick={handleRegister}>
             验证邮箱并创建账号
@@ -321,24 +381,25 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">绑定的安全邮箱</label>
-            <input
-              ref={recEmailRef}
-              className="input-box"
+            <SafeInput
+              fieldKey="rec_email"
+              inputRef={recEmailDomRef}
               type="email"
-              inputMode="email"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={recEmail}
-              onChange={(e) => setRecEmail(e.target.value)}
+              defaultVal={valsRef.current.recEmail}
+              onValueChange={(val) => { valsRef.current.recEmail = val; }}
               placeholder="输入已绑定的安全邮箱"
             />
           </div>
           <div className="input-group">
             <label className="input-label">6 位邮箱验证码</label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <input className="input-box" maxLength={6} value={recCode} onChange={(e) => setRecCode(e.target.value)} placeholder="请输入 6 位验证码" />
+              <SafeInput
+                fieldKey="rec_code"
+                maxLength={6}
+                defaultVal={valsRef.current.recCode}
+                onValueChange={(val) => { valsRef.current.recCode = val; }}
+                placeholder="请输入 6 位验证码"
+              />
               <button
                 className="btn btn-secondary btn-sm"
                 style={{ flexShrink: 0, opacity: recCooldown > 0 ? 0.6 : 1 }}
@@ -355,11 +416,23 @@ export default function LoginPage({ onLoginSuccess, showToast }) {
           </div>
           <div className="input-group">
             <label className="input-label">设置新登录密码（至少 4 位）</label>
-            <input className="input-box" type="password" value={recNewPwd} onChange={(e) => setRecNewPwd(e.target.value)} placeholder="请输入新密码" />
+            <SafeInput
+              fieldKey="rec_pwd"
+              type="password"
+              defaultVal={valsRef.current.recNewPwd}
+              onValueChange={(val) => { valsRef.current.recNewPwd = val; }}
+              placeholder="请输入新密码"
+            />
           </div>
           <div className="input-group">
             <label className="input-label">确认新密码</label>
-            <input className="input-box" type="password" value={recConfirmPwd} onChange={(e) => setRecConfirmPwd(e.target.value)} placeholder="再次输入新密码" />
+            <SafeInput
+              fieldKey="rec_confirm"
+              type="password"
+              defaultVal={valsRef.current.recConfirmPwd}
+              onValueChange={(val) => { valsRef.current.recConfirmPwd = val; }}
+              placeholder="再次输入新密码"
+            />
           </div>
           <button className="btn btn-primary btn-block" onClick={handleRecover}>
             验证并重置密码

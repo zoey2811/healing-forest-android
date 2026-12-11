@@ -162,12 +162,12 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
         )}
       </div>
 
-      {/* 5. 森林生态沙盘全景图（3 列 2 行 24 阶实景缩略图 + 暖色随行伙伴栏） */}
+      {/* 5. 森林生态沙盘全景图（3 列 2 行 24 阶实景缩略图 + 动态漂浮效果 + 随行伙伴） */}
       <div className="forest-map-mp">
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '0 6px', marginBottom: 4 }}>
-          <span>☁️</span>
-          <span>🐦 ✨</span>
-          <span>🌤️</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '0 6px', marginBottom: 4 }}>
+          <span className="sky-cloud-float">☁️</span>
+          <span className="sky-bird-float">🐦 ✨</span>
+          <span className="sky-cloud-float" style={{ animationDelay: '1.5s' }}>🌤️</span>
         </div>
         <div style={{ textAlign: 'center', fontSize: 14, fontWeight: 800, color: '#143326', marginBottom: 10 }}>
           🗺️ 森林生态沙盘
@@ -195,7 +195,7 @@ export default function ForestHomePage({ user, onNavigate, onLogout, refreshKey,
 
         {visitor && (
           <div className="visitor-strip-mp">
-            <span style={{ fontSize: 26 }}>{visitor.icon}</span>
+            <span className="animal-bob" style={{ fontSize: 26 }}>{visitor.icon}</span>
             <div>
               <div style={{ fontSize: 12, fontWeight: 800, color: '#92400e' }}>
                 {visitor.name} · 亲密度 Lv.{visitor.intimacy}（{visitor.skill}）

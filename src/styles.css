@@ -572,6 +572,62 @@ html, body, #root {
   object-fit: cover;
 }
 
+/* ====== 森林生态沙盘动态漂浮效果 ====== */
+@keyframes floatCloud {
+  0%, 100% { transform: translateX(0px) translateY(0px); }
+  50% { transform: translateX(10px) translateY(-3px); }
+}
+
+@keyframes floatBird {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-4px) scale(1.08); }
+}
+
+@keyframes pulseUpgrade {
+  0%, 100% { box-shadow: 0 5px 14px rgba(245, 158, 11, 0.22); transform: translateY(0px); }
+  50% { box-shadow: 0 8px 20px rgba(245, 158, 11, 0.46); transform: translateY(-2px); }
+}
+
+@keyframes bobAnimal {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+.sky-cloud-float {
+  display: inline-block;
+  animation: floatCloud 4.5s ease-in-out infinite;
+}
+
+.sky-bird-float {
+  display: inline-block;
+  animation: floatBird 3.2s ease-in-out infinite;
+}
+
+.zone-tile.can-up {
+  border-color: #f59e0b;
+  animation: pulseUpgrade 2.2s ease-in-out infinite;
+}
+
+.animal-bob {
+  display: inline-block;
+  animation: bobAnimal 2.6s ease-in-out infinite;
+}
+
+.unread-dot-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.4);
+}
+
 /* ====== 电视遥控器方向键聚焦高亮（不影响手机触屏） ====== */
 button:focus-visible,
 input:focus-visible,

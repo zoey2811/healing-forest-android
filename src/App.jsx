@@ -1,5 +1,10 @@
 import React, { Component, useEffect, useRef, useState } from 'react';
-import { getCurrentUser, logout, refreshSnapshotAsync } from './core/account-service.js';
+import {
+  getCurrentUser,
+  logout,
+  refreshSnapshotAsync,
+  getSocialOverviewAsync,
+} from './core/account-service.js';
 import LoginPage from './pages/LoginPage.jsx';
 import ForestHomePage from './pages/ForestHomePage.jsx';
 import ZoneScenePage from './pages/ZoneScenePage.jsx';
@@ -60,6 +65,8 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState('');
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
 
   const showToast = (msg) => {
     setToast(String(msg || ''));
@@ -98,10 +105,16 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setSwitchModalOpen(false);
     logout();
     setUser(null);
+    setUnreadTotal(0);
     setHistory([]);
     setRoute({ name: 'login', params: {} });
+  };
+
+  const requestSwitchAccount = () => {
+    setSwitchModalOpen(true);
   };
 
   const triggerRefresh = () => setRefreshKey((k) => k + 1);
@@ -151,7 +164,7 @@ export default function App() {
     };
   }, []);
 
-  // 登录态下自动向 CloudBase 拉取最新云端快照（与小程序实时互通）
+  // 登录态下自动向 CloudBase 拉取最新云端快照与未读消息红点
   useEffect(() => {
     if (!user || !user.id) return;
     let alive = true;
@@ -162,9 +175,14 @@ export default function App() {
           setRefreshKey((k) => k + 1);
         }
       });
+      getSocialOverviewAsync(user.id).then((ov) => {
+        if (alive && ov && ov.ok) {
+          setUnreadTotal(Number(ov.totalUnread || 0));
+        }
+      });
     };
     sync();
-    const timer = setInterval(sync, 15000);
+    const timer = setInterval(sync, 12000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -187,7 +205,7 @@ export default function App() {
           <ForestHomePage
             user={user}
             onNavigate={navigate}
-            onLogout={handleLogout}
+            onLogout={requestSwitchAccount}
             refreshKey={refreshKey}
             onRefresh={triggerRefresh}
             showToast={showToast}
@@ -212,7 +230,13 @@ export default function App() {
             showToast={showToast}
           />
         ) : route.name === 'pk' ? (
-          <PkPage user={user} onGoHome={goHome} onRefresh={triggerRefresh} showToast={showToast} />
+          <PkPage
+            user={user}
+            inviteParams={route.params}
+            onGoHome={goHome}
+            onRefresh={triggerRefresh}
+            showToast={showToast}
+          />
         ) : route.name === 'friends' ? (
           <FriendsPage user={user} onNavigate={navigate} onGoHome={goHome} showToast={showToast} />
         ) : route.name === 'chat' ? (
@@ -242,17 +266,37 @@ export default function App() {
           <TherapistPage
             user={user}
             onNavigate={navigate}
-            onLogout={handleLogout}
+            onLogout={requestSwitchAccount}
             showToast={showToast}
           />
         ) : (
           <ProfilePage
             user={user}
             onUserUpdated={setUser}
-            onLogout={handleLogout}
+            onLogout={requestSwitchAccount}
+            onForceLogout={handleLogout}
             onBack={goHome}
             showToast={showToast}
           />
+        )}
+
+        {switchModalOpen && (
+          <div className="modal-mask" onClick={() => setSwitchModalOpen(false)}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="section-title" style={{ marginBottom: 8 }}>确认切换账号？</div>
+              <div style={{ fontSize: 13, color: '#5b7b6c', lineHeight: 1.6, marginBottom: 16 }}>
+                当前账号（{user && user.id}）将退出并返回初始登录界面，您的训练记录与森林进度已自动保存。
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setSwitchModalOpen(false)}>
+                  取消
+                </button>
+                <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleLogout}>
+                  确认切换
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {showBottomTab && (
@@ -261,6 +305,7 @@ export default function App() {
               <div
                 key={t.id}
                 className={`nav-item ${route.name === t.id ? 'active' : ''}`}
+                style={{ position: 'relative' }}
                 onClick={() => {
                   setHistory([]);
                   setRoute({ name: t.id, params: {} });
@@ -268,6 +313,14 @@ export default function App() {
                 }}
               >
                 <span className="nav-icon">{t.icon}</span>
+                {t.id === 'friends' && unreadTotal > 0 && (
+                  <span
+                    className="unread-dot-badge"
+                    style={{ position: 'absolute', top: 0, right: '18%' }}
+                  >
+                    {unreadTotal > 99 ? '99+' : unreadTotal}
+                  </span>
+                )}
                 <span>{t.label}</span>
               </div>
             ))}

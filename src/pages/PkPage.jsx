@@ -5,13 +5,14 @@ import { getMoveNetDetector, openCompatibleCamera } from '../core/movenet-engine
 import { grantBonusResources } from '../core/forest-state.js';
 import {
   pkJoinOrCreateAsync,
+  pkJoinInviteRoomAsync,
   pkGetRoomAsync,
   pkUpdateProgressAsync,
   pkCancelWaitingAsync,
 } from '../core/account-service.js';
 import { playTrainCue, playEffectWav, vibrateLight } from '../core/audio-service.js';
 
-export default function PkPage({ user, onGoHome, onRefresh, showToast }) {
+export default function PkPage({ user, inviteParams, onGoHome, onRefresh, showToast }) {
   const [selectedId, setSelectedId] = useState(ACTIONS[0].id);
   const [phase, setPhase] = useState('lobby'); // lobby | matching | playing | result
   const [isLiveCloud, setIsLiveCloud] = useState(false);
@@ -242,6 +243,41 @@ export default function PkPage({ user, onGoHome, onRefresh, showToast }) {
       pkCancelWaitingAsync(pkRef.current.cloudRoomId);
     }
   }, []);
+
+  // 若从好友页/聊天室带着好友 PK 战书进入，自动进入专属房间等待或开战
+  useEffect(() => {
+    if (!inviteParams || !inviteParams.inviteRoomId) return;
+    if (inviteParams.actionId) setSelectedId(inviteParams.actionId);
+    const roomId = inviteParams.inviteRoomId;
+    const roleInRoom = inviteParams.roleInRoom || 'guest';
+
+    (async () => {
+      clearAllTimers();
+      setPhase('matching');
+      setMatchWaitSec(0);
+      if (roleInRoom === 'guest') {
+        const j = await pkJoinInviteRoomAsync({ user, roomId });
+        if (!j || !j.ok || !j.room) {
+          showToast((j && j.msg) || '房间已结束或失效');
+          setPhase('lobby');
+          return;
+        }
+        const oppSide = j.room.host;
+        enterPlaying({ liveCloud: true, oppObj: oppSide, roomId, roleInRoom: 'guest' });
+        return;
+      }
+
+      pkRef.current.cloudRoomId = roomId;
+      pkRef.current.roleInRoom = 'host';
+      matchTimerRef.current = setInterval(async () => {
+        setMatchWaitSec((s) => s + 1);
+        const r = await pkGetRoomAsync(roomId);
+        if (r && r.ok && r.room && r.room.status === 'playing' && r.room.guest && r.room.guest.id) {
+          enterPlaying({ liveCloud: true, oppObj: r.room.guest, roomId, roleInRoom: 'host' });
+        }
+      }, 1200);
+    })();
+  }, [inviteParams && inviteParams.inviteRoomId]);
 
   const enterPlaying = ({ liveCloud, oppObj, roomId, roleInRoom }) => {
     clearAllTimers();
